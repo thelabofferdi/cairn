@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Private workspace settings and metadata for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the workspace owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the workspace owner.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "seededDemo": {
+          "type": "boolean",
+          "description": "Whether starter documentation has already been loaded for this workspace."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "seededDemo", "createdAt", "updatedAt"]
+    },
+    "Folder": {
+      "title": "Folder",
+      "description": "A collapsible folder node in the user's documentation tree.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the folder owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable folder name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "parentId": {
+          "type": "string",
+          "description": "Parent folder ID, or empty string for root folders.",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]+$"
+        },
+        "order": {
+          "type": "number",
+          "description": "Sort order within the parent folder."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the folder was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the folder was last updated."
+        }
+      },
+      "required": ["ownerId", "name", "parentId", "order", "createdAt", "updatedAt"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "A Markdown note or documentation document.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the note owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Document title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "description": "Raw Markdown source text.",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "folderId": {
+          "type": "string",
+          "description": "Parent folder ID, or empty string if unfiled at root.",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]+$"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 10 short topic tags for filtering."
+        },
+        "isPinned": {
+          "type": "boolean",
+          "description": "Whether the note is pinned for quick access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the note was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the note was last updated."
+        }
+      },
+      "required": ["ownerId", "title", "content", "folderId", "tags", "isPinned", "createdAt", "updatedAt"]
+    },
+    "NoteRevision": {
+      "title": "NoteRevision",
+      "description": "Immutable historical snapshot of a Markdown note revision.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the revision owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "noteId": {
+          "type": "string",
+          "description": "Parent note ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Snapshot of the document title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "description": "Snapshot of the raw Markdown content.",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "tags": {
+          "type": "array",
+          "description": "Snapshot of note tags (up to 10)."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Short reason label for the snapshot.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "wordCount": {
+          "type": "number",
+          "description": "Word count at the time of snapshot."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the revision was recorded."
+        }
+      },
+      "required": ["ownerId", "noteId", "title", "content", "tags", "summary", "wordCount", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserWorkspace"
+      },
+      "description": "Private user workspace metadata scoped strictly to the owning user."
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": {
+        "$ref": "#/entities/Folder"
+      },
+      "description": "User-owned folders in the documentation tree."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/Note"
+      },
+      "description": "User-owned Markdown notes and documentation documents."
+    },
+    "/users/{userId}/notes/{noteId}/revisions/{revisionId}": {
+      "schema": {
+        "$ref": "#/entities/NoteRevision"
+      },
+      "description": "Immutable historical revisions belonging to a note."
+    }
+  }
+}
