@@ -1,5 +1,5 @@
 import * as React from "react";
-import { BookOpen, Plus, Search, X } from "lucide-react";
+import { BookOpen, Plus, Search, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -21,6 +21,7 @@ export function JournalPage() {
   const [kind, setKind] = React.useState<EventKind>("progress");
   const [summary, setSummary] = React.useState("");
   const [details, setDetails] = React.useState("");
+  const [evidence, setEvidence] = React.useState("");
   const [taskId, setTaskId] = React.useState<string>("none");
   const [submitting, setSubmitting] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -31,9 +32,10 @@ export function JournalPage() {
     if (!summary.trim() || submitting) return;
     setSubmitting(true);
     try {
-      await addEvent({ kind, summary: summary.trim(), details: details.trim(), taskId: taskId === "none" ? null : taskId });
+      await addEvent({ kind, summary: summary.trim(), details: details.trim(), evidence: evidence.trim(), taskId: taskId === "none" ? null : taskId });
       setSummary("");
       setDetails("");
+      setEvidence("");
       setTaskId("none");
       setComposerOpen(false);
       toast.success(t("journal.added"));
@@ -48,7 +50,7 @@ export function JournalPage() {
   const filtered = events.filter((event) => {
     if (kindFilter !== "all" && event.kind !== kindFilter) return false;
     if (agentFilter !== "all" && event.agent !== agentFilter) return false;
-    if (normalized && !`${event.summary} ${event.details} ${event.agent}`.toLowerCase().includes(normalized)) return false;
+    if (normalized && !`${event.summary} ${event.details} ${event.evidence} ${event.agent}`.toLowerCase().includes(normalized)) return false;
     return true;
   });
 
@@ -101,6 +103,7 @@ export function JournalPage() {
             <div className="mt-3 flex flex-col gap-2.5">
               <Input autoFocus value={summary} onChange={(event) => setSummary(event.target.value)} placeholder={t("journal.summaryPlaceholder")} />
               <Textarea value={details} onChange={(event) => setDetails(event.target.value)} placeholder={t("journal.detailsPlaceholder")} className="min-h-[72px]" />
+              <Input value={evidence} onChange={(event) => setEvidence(event.target.value)} placeholder={t("journal.evidencePlaceholder")} className="h-8 text-xs" />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Select value={taskId} onValueChange={setTaskId}>
                   <SelectTrigger className="h-8 w-[240px] text-xs">
@@ -210,6 +213,12 @@ export function JournalPage() {
                         </div>
                         <p className="mt-1 text-sm font-medium text-fg">{event.summary}</p>
                         {event.details && <p className="mt-0.5 whitespace-pre-line text-sm leading-relaxed text-muted-fg">{event.details}</p>}
+                        {event.evidence && (
+                          <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-md bg-success-soft px-2 py-0.5 text-2xs text-success">
+                            <ShieldCheck className="size-3" />
+                            {t("common.evidence")} : {event.evidence}
+                          </p>
+                        )}
                         {task && (
                           <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-border-1 bg-card px-2 py-0.5 text-2xs text-muted-fg shadow-plate">
                             {t("journal.linkedTask")} <span className="font-medium text-fg">{task.title}</span>

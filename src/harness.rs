@@ -11,8 +11,9 @@ use std::{
     io::{self, IsTerminal, Read},
     path::{Path, PathBuf},
 };
+use uuid::Uuid;
 
-pub const HARNESS_IDS: [&str; 6] = ["claude", "opencode", "codex", "cursor", "windsurf", "gemini"];
+pub const HARNESS_IDS: [&str; 7] = ["claude", "opencode", "codex", "cursor", "windsurf", "gemini", "capy"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
@@ -78,6 +79,8 @@ pub struct CheckReport {
     pub events: u64,
     pub tasks: u64,
     pub documents: u64,
+    /// Traces de la session accompagnées d'une preuve vérifiable.
+    pub evidence: u64,
     pub message: String,
 }
 
@@ -102,6 +105,7 @@ pub fn harness_name(id: &str) -> &'static str {
         "cursor" => "Cursor",
         "windsurf" => "Windsurf",
         "gemini" => "Gemini CLI",
+        "capy" => "Capy",
         _ => "Harnais",
     }
 }
@@ -114,6 +118,7 @@ fn binary_name(id: &str) -> &str {
         "cursor" => "cursor",
         "windsurf" => "windsurf",
         "gemini" => "gemini",
+        "capy" => "capy",
         _ => id,
     }
 }
@@ -144,6 +149,7 @@ fn config_path(id: &str, project_dir: &Path) -> PathBuf {
         "cursor" => project_dir.join(".cursor").join("mcp.json"),
         "windsurf" => home.join(".codeium").join("windsurf").join("mcp_config.json"),
         "gemini" => home.join(".gemini").join("settings.json"),
+        "capy" => project_dir.join(".cairn").join("capy-plugin").join("plugin.json"),
         _ => project_dir.join("cairn.json"),
     }
 }
@@ -161,7 +167,7 @@ pub fn detect(project_dir: &Path) -> Vec<HarnessStatus> {
                 binary,
                 config_path: config.display().to_string(),
                 config_exists: config.exists(),
-                enforcement: if *id == "claude" { "hook".into() } else { "instructions".into() },
+                enforcement: if *id == "claude" || *id == "capy" { "hook".into() } else { "instructions".into() },
             }
         })
         .collect()
@@ -188,36 +194,38 @@ pub fn instructions(project: &ProjectSummary, agent: &str, binary: &str) -> Stri
 Cairn conserve la mémoire de ce dépôt : documents (PRD, design, architecture, notes), tâches et journal.\n\
 Projet : `{id}` · Dépôt : `{repo}` · Agent : `{agent}`\n\n\
 ## Ce qui est attendu de vous, à chaque session\n\n\
-1. Au début : appeler `project_start` (MCP) ou `{command} start --path \"$PWD\" --agent {agent}`.\n\
+1. Au début : appeler `project_start` (MCP) ou `{command} start --path \"$PWD\" --agent {agent}`, puis `context_pack` (MCP) ou `{command} resume --path \"$PWD\"` pour reprendre le contexte (décisions, tâches en cours, documents clés).\n\
 2. Pendant le travail :\n\
    - planifier les tâches vérifiables : `{command} task new --project {id} --title \"…\" --agent {agent}` ;\n\
-   - mettre à jour leur statut : `{command} task set <tâche> --status in_progress|done|blocked|declined --reason \"…\" --agent {agent}` (motif obligatoire si bloquée ou refusée) ;\n\
-   - consigner décisions, progrès et problèmes : `{command} log --project {id} --kind decision|progress|problem|note --summary \"…\" --agent {agent}` ;\n\
+   - mettre à jour leur statut : `{command} task set <tâche> --status todo|in_progress|review|done|blocked|declined --reason \"…\" --evidence \"…\" --agent {agent}` (motif obligatoire si bloquée ou refusée, preuve obligatoire si terminée) ;\n\
+   - vérifier une tâche terminée : `{command} task verify <tâche> --evidence \"commit abc1234 · cargo test : 12 verts\" --agent {agent}` ;\n\
+   - consigner décisions, progrès et problèmes avec leur preuve : `{command} log --project {id} --kind decision|progress|problem|note --summary \"…\" --evidence \"…\" --agent {agent}` ;\n\
    - tenir PRD, design et architecture à jour : `{command} doc --project {id} --kind prd --title \"PRD\" --text \"…\" --agent {agent}`.\n\
 3. Avant de terminer : vérifier avec `{command} check --path \"$PWD\" --agent {agent}`.\n\
-   Le hook Stop de Claude Code bloque l'arrêt tant qu'aucune trace (tâche, document ou entrée de journal) n'a été enregistrée pendant la session.\n\n\
+   Le hook Stop de Claude Code bloque l'arrêt tant qu'aucune trace avec preuve vérifiable (commit, test, fichier) n'a été enregistrée pendant la session ; le hook Capy applique la même règle.\n\n\
 ## Règles\n\n\
-- Ne jamais inventer un statut : une tâche n'est `done` que si le résultat est vérifié.\n\
+- Ne jamais inventer un statut : une tâche n'est `done` que si le résultat est vérifié par une preuve.\n\
 - Toute tâche `blocked` ou `declined` porte un motif écrit.\n\
-- Les outils MCP Cairn (`project_start`, `project_status`, `document_write`, `task_create`, `task_update`, `journal_append`) font exactement la même chose que la CLI.\n"
+- Les outils MCP Cairn (`project_start`, `project_status`, `context_pack`, `document_write`, `task_create`, `task_update`, `journal_append`) font exactement la même chose que la CLI.\n"
         ),
         Lang::En => format!(
             "# Cairn — required project memory for « {name} »\n\n\
 Cairn keeps this repository's memory: documents (PRD, design, architecture, notes), tasks and journal.\n\
 Project: `{id}` · Repository: `{repo}` · Agent: `{agent}`\n\n\
 ## What is expected from you, every session\n\n\
-1. Start: call `project_start` (MCP) or `{command} start --path \"$PWD\" --agent {agent}`.\n\
+1. Start: call `project_start` (MCP) or `{command} start --path \"$PWD\" --agent {agent}`, then `context_pack` (MCP) or `{command} resume --path \"$PWD\"` to reload context (decisions, tasks in progress, key documents).\n\
 2. While working:\n\
    - plan verifiable tasks: `{command} task new --project {id} --title \"…\" --agent {agent}`;\n\
-   - update their status: `{command} task set <task> --status in_progress|done|blocked|declined --reason \"…\" --agent {agent}` (a reason is required for blocked or declined);\n\
-   - record decisions, progress and problems: `{command} log --project {id} --kind decision|progress|problem|note --summary \"…\" --agent {agent}`;\n\
+   - update their status: `{command} task set <task> --status todo|in_progress|review|done|blocked|declined --reason \"…\" --evidence \"…\" --agent {agent}` (a reason is required for blocked or declined, evidence is required for done);\n\
+   - verify a finished task: `{command} task verify <task> --evidence \"commit abc1234 · cargo test: 12 passed\" --agent {agent}`;\n\
+   - record decisions, progress and problems with their evidence: `{command} log --project {id} --kind decision|progress|problem|note --summary \"…\" --evidence \"…\" --agent {agent}`;\n\
    - keep PRD, design and architecture up to date: `{command} doc --project {id} --kind prd --title \"PRD\" --text \"…\" --agent {agent}`.\n\
 3. Before finishing: check with `{command} check --path \"$PWD\" --agent {agent}`.\n\
-   Claude Code's Stop hook blocks the stop until at least one trace (task, document or journal entry) has been recorded during the session.\n\n\
+   Claude Code's Stop hook blocks the stop until at least one trace with verifiable evidence (commit, test, file) has been recorded during the session; Capy's hook enforces the same rule.\n\n\
 ## Rules\n\n\
-- Never invent a status: a task is `done` only when the result is verified.\n\
+- Never invent a status: a task is `done` only when the result is verified by evidence.\n\
 - Every `blocked` or `declined` task carries a written reason.\n\
-- Cairn MCP tools (`project_start`, `project_status`, `document_write`, `task_create`, `task_update`, `journal_append`) do exactly the same as the CLI.\n"
+- Cairn MCP tools (`project_start`, `project_status`, `context_pack`, `document_write`, `task_create`, `task_update`, `journal_append`) do exactly the same as the CLI.\n"
         ),
     }
 }
@@ -228,20 +236,20 @@ fn generic_instructions(binary: &str) -> String {
         Lang::Fr => format!(
             "# Cairn — mémoire du projet\n\n\
 Cairn est la mémoire locale de ce dépôt : documents (PRD, design, architecture, notes), tâches et journal. \
-Le serveur MCP `cairn` expose `project_start`, `project_status`, `document_write`, `task_create`, `task_update` et `journal_append`.\n\n\
+Le serveur MCP `cairn` expose `project_start`, `project_status`, `context_pack`, `document_write`, `task_create`, `task_update` et `journal_append`.\n\n\
 ## Obligations de l'agent\n\n\
-- Au début de chaque session : appeler `project_start` avec le chemin du dépôt et votre identité d'agent (par exemple `claude`, `opencode` ou `codex`).\n\
-- Pendant le travail : créer et mettre à jour les tâches (motif obligatoire si bloquée ou refusée), consigner décisions, progrès et problèmes, tenir PRD, design et architecture à jour.\n\
-- Avant de terminer : `{command} check --path \"$PWD\" --agent <votre-agent>` doit répondre `ok`. Ne jamais marquer `done` sans vérification réelle.\n"
+- Au début de chaque session : appeler `project_start` avec le chemin du dépôt et votre identité d'agent (par exemple `claude`, `opencode`, `codex` ou `capy`), puis `context_pack` ou `{command} resume --path \"$PWD\"` pour reprendre le contexte.\n\
+- Pendant le travail : créer et mettre à jour les tâches (motif obligatoire si bloquée ou refusée, preuve obligatoire si terminée), consigner décisions, progrès et problèmes avec leur preuve (`--evidence \"commit, test, fichier\"`), tenir PRD, design et architecture à jour.\n\
+- Avant de terminer : `{command} check --path \"$PWD\" --agent <votre-agent>` doit répondre `ok`. Ne jamais marquer `done` sans preuve vérifiable.\n"
         ),
         Lang::En => format!(
             "# Cairn — project memory\n\n\
 Cairn is the local memory of this repository: documents (PRD, design, architecture, notes), tasks and journal. \
-The `cairn` MCP server exposes `project_start`, `project_status`, `document_write`, `task_create`, `task_update` and `journal_append`.\n\n\
+The `cairn` MCP server exposes `project_start`, `project_status`, `context_pack`, `document_write`, `task_create`, `task_update` and `journal_append`.\n\n\
 ## Agent obligations\n\n\
-- At the start of every session: call `project_start` with the repository path and your agent identity (for example `claude`, `opencode` or `codex`).\n\
-- While working: create and update tasks (a reason is required for blocked or declined), record decisions, progress and problems, keep PRD, design and architecture up to date.\n\
-- Before finishing: `{command} check --path \"$PWD\" --agent <your-agent>` must answer `ok`. Never mark a task `done` without real verification.\n"
+- At the start of every session: call `project_start` with the repository path and your agent identity (for example `claude`, `opencode`, `codex` or `capy`), then `context_pack` or `{command} resume --path \"$PWD\"` to reload context.\n\
+- While working: create and update tasks (a reason is required for blocked or declined, evidence is required for done), record decisions, progress and problems with their evidence (`--evidence \"commit, test, file\"`), keep PRD, design and architecture up to date.\n\
+- Before finishing: `{command} check --path \"$PWD\" --agent <your-agent>` must answer `ok`. Never mark a task `done` without verifiable evidence.\n"
         ),
     }
 }
@@ -263,11 +271,25 @@ pub fn hook_session_start(store: &Store, agent: &str, path: &Path, binary: &str)
         repo_path: path.display().to_string(),
         agent: agent.to_string(),
     })?;
-    Ok(HookOutcome {
-        exit_code: 0,
-        stdout: format!("{}\n", instructions(&summary, agent, binary)),
-        stderr: String::new(),
-    })
+    let mut context = instructions(&summary, agent, binary);
+    if let Ok(resume) = store.resume_markdown(summary.project.id) {
+        let resume = truncate_chars(resume.trim(), 6000);
+        if !resume.is_empty() {
+            context.push_str("\n\n---\n\n");
+            context.push_str(&resume);
+            context.push('\n');
+        }
+    }
+    Ok(HookOutcome { exit_code: 0, stdout: context, stderr: String::new() })
+}
+
+fn truncate_chars(value: &str, max: usize) -> String {
+    if value.chars().count() <= max {
+        return value.to_string();
+    }
+    let mut out: String = value.chars().take(max).collect();
+    out.push_str("\n…");
+    out
 }
 
 pub fn hook_stop(store: &Store, agent: &str, path: &Path, binary: &str) -> Result<HookOutcome> {
@@ -280,31 +302,52 @@ pub fn hook_stop(store: &Store, agent: &str, path: &Path, binary: &str) -> Resul
         return Ok(HookOutcome { exit_code: 0, stdout: String::new(), stderr: String::new() });
     };
     let activity = store.activity_since(summary.project.id, agent, since)?;
-    if !activity.is_empty() {
+    if !activity.is_empty() && activity.evidence > 0 {
         return Ok(HookOutcome { exit_code: 0, stdout: String::new(), stderr: String::new() });
     }
     let command = command_name(binary);
     let id = summary.project.id;
     let name = &summary.project.name;
-    let message = match lang() {
-        Lang::Fr => format!(
-            "Cairn : aucune trace de votre travail dans « {name} » depuis le début de la session.\n\
+    let message = if activity.is_empty() {
+        match lang() {
+            Lang::Fr => format!(
+                "Cairn : aucune trace de votre travail dans « {name} » depuis le début de la session.\n\
 Avant de terminer, enregistrez au moins un élément :\n  \
 • {command} task new --project {id} --title \"…\" --agent {agent}\n  \
-• {command} task set <tâche> --status done --reason \"…\" --agent {agent}\n  \
+• {command} task verify <tâche> --evidence \"cargo test : 12 verts\" --agent {agent}\n  \
 • {command} doc --project {id} --kind note --title \"…\" --text \"…\" --agent {agent}\n  \
-• {command} log --project {id} --kind decision --summary \"…\" --agent {agent}\n\
+• {command} log --project {id} --kind decision --summary \"…\" --evidence \"commit abc1234\" --agent {agent}\n\
 Puis vérifiez avec : {command} check --path \"$PWD\" --agent {agent}\n"
-        ),
-        Lang::En => format!(
-            "Cairn: no trace of your work in \"{name}\" since the session started.\n\
+            ),
+            Lang::En => format!(
+                "Cairn: no trace of your work in \"{name}\" since the session started.\n\
 Before finishing, record at least one item:\n  \
 • {command} task new --project {id} --title \"…\" --agent {agent}\n  \
-• {command} task set <task> --status done --reason \"…\" --agent {agent}\n  \
+• {command} task verify <task> --evidence \"cargo test: 12 passed\" --agent {agent}\n  \
 • {command} doc --project {id} --kind note --title \"…\" --text \"…\" --agent {agent}\n  \
-• {command} log --project {id} --kind decision --summary \"…\" --agent {agent}\n\
+• {command} log --project {id} --kind decision --summary \"…\" --evidence \"commit abc1234\" --agent {agent}\n\
 Then check with: {command} check --path \"$PWD\" --agent {agent}\n"
-        ),
+            ),
+        }
+    } else {
+        match lang() {
+            Lang::Fr => format!(
+                "Cairn : votre activité dans « {name} » n'est associée à aucune preuve vérifiable.\n\
+Ajoutez une preuve (commit, test, fichier) à une trace de la session :\n  \
+• {command} task verify <tâche> --evidence \"cargo test : 12 verts\" --agent {agent}\n  \
+• {command} task set <tâche> --status done --evidence \"commit abc1234\" --agent {agent}\n  \
+• {command} log --project {id} --kind progress --summary \"…\" --evidence \"…\" --agent {agent}\n\
+Puis vérifiez avec : {command} check --path \"$PWD\" --agent {agent}\n"
+            ),
+            Lang::En => format!(
+                "Cairn: your activity in \"{name}\" carries no verifiable evidence.\n\
+Attach evidence (commit, test, file) to a trace from this session:\n  \
+• {command} task verify <task> --evidence \"cargo test: 12 passed\" --agent {agent}\n  \
+• {command} task set <task> --status done --evidence \"commit abc1234\" --agent {agent}\n  \
+• {command} log --project {id} --kind progress --summary \"…\" --evidence \"…\" --agent {agent}\n\
+Then check with: {command} check --path \"$PWD\" --agent {agent}\n"
+            ),
+        }
     };
     Ok(HookOutcome { exit_code: 2, stdout: String::new(), stderr: message })
 }
@@ -320,6 +363,7 @@ pub fn check(store: &Store, agent: &str, path: &Path, since_minutes: Option<i64>
             events: 0,
             tasks: 0,
             documents: 0,
+            evidence: 0,
             message: match lang() {
                 Lang::Fr => "Aucun espace Cairn pour ce dossier. Lancer `cairn start --path …`.".into(),
                 Lang::En => "No Cairn workspace for this folder. Run `cairn start --path …`.".into(),
@@ -333,7 +377,7 @@ pub fn check(store: &Store, agent: &str, path: &Path, since_minutes: Option<i64>
             .unwrap_or_else(|| Utc::now() - ChronoDuration::minutes(60)),
     };
     let activity = store.activity_since(summary.project.id, agent, since)?;
-    let ok = !activity.is_empty();
+    let ok = !activity.is_empty() && activity.evidence > 0;
     Ok(CheckReport {
         ok,
         project: Some(summary.project.name),
@@ -343,13 +387,74 @@ pub fn check(store: &Store, agent: &str, path: &Path, since_minutes: Option<i64>
         events: activity.events,
         tasks: activity.tasks,
         documents: activity.documents,
-        message: match (ok, lang()) {
-            (true, Lang::Fr) => "Activité consignée dans Cairn.".into(),
-            (true, Lang::En) => "Activity recorded in Cairn.".into(),
-            (false, Lang::Fr) => "Aucune activité consignée depuis le début de la session.".into(),
-            (false, Lang::En) => "No activity recorded since the session started.".into(),
+        evidence: activity.evidence,
+        message: match (ok, activity.is_empty(), lang()) {
+            (true, _, Lang::Fr) => "Activité consignée dans Cairn avec preuve.".into(),
+            (true, _, Lang::En) => "Activity recorded in Cairn with evidence.".into(),
+            (false, true, Lang::Fr) => "Aucune activité consignée depuis le début de la session.".into(),
+            (false, true, Lang::En) => "No activity recorded since the session started.".into(),
+            (false, false, Lang::Fr) => "Activité consignée sans preuve vérifiable (ajouter --evidence).".into(),
+            (false, false, Lang::En) => "Activity recorded without verifiable evidence (add --evidence).".into(),
         },
     })
+}
+
+/// Diagnostic local : dossier de données, base, permissions, git, API, harnais.
+pub fn doctor(store: &Store) -> Result<DoctorReport> {
+    let mut checks = Vec::new();
+    let root = store.root();
+    let probe = root.join(format!(".doctor-{}", Uuid::new_v4()));
+    let writable = fs::write(&probe, b"ok").is_ok() && fs::remove_file(&probe).is_ok();
+    checks.push(DoctorCheck {
+        name: "data_dir".into(),
+        ok: writable,
+        detail: if writable { root.display().to_string() } else { format!("{} (non inscriptible)", root.display()) },
+    });
+    match (store.integrity_check(), store.project_count()) {
+        (Ok(integrity), Ok(projects)) => checks.push(DoctorCheck {
+            name: "database".into(),
+            ok: integrity == "ok",
+            detail: format!("{projects} projet(s) · intégrité {integrity}"),
+        }),
+        (Err(error), _) | (_, Err(error)) => checks.push(DoctorCheck { name: "database".into(), ok: false, detail: error.to_string() }),
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let database = root.join("cairn.sqlite3");
+        let ok = fs::metadata(&database).map(|meta| meta.permissions().mode() & 0o077 == 0).unwrap_or(false);
+        checks.push(DoctorCheck {
+            name: "permissions".into(),
+            ok,
+            detail: if ok { "base privée (0600)".into() } else { "la base doit être lisible uniquement par son propriétaire".into() },
+        });
+    }
+    let git = std::process::Command::new("git").arg("--version").output().ok().filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
+    checks.push(DoctorCheck {
+        name: "git".into(),
+        ok: git.is_some(),
+        detail: git.unwrap_or_else(|| "git introuvable".into()),
+    });
+    let runtime = root.join("agent.json");
+    let api_detail = if runtime.exists() {
+        match crate::AgentClient::discover(store.clone(), false) {
+            Ok(crate::AgentClient::Http { base_url, .. }) => (true, format!("API locale active · {base_url}")),
+            _ => (false, "fichier agent.json obsolète : relancer l’application ou supprimer agent.json".to_string()),
+        }
+    } else {
+        (true, "API non démarrée (accès SQLite direct)".to_string())
+    };
+    checks.push(DoctorCheck { name: "api".into(), ok: api_detail.0, detail: api_detail.1 });
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let installed = detect(&cwd).into_iter().filter(|harness| harness.installed).map(|harness| harness.name).collect::<Vec<_>>();
+    checks.push(DoctorCheck {
+        name: "harnesses".into(),
+        ok: true,
+        detail: if installed.is_empty() { "aucun harnais détecté sur cette machine".into() } else { installed.join(", ") },
+    });
+    let ok = checks.iter().all(|check| check.ok);
+    Ok(DoctorReport { ok, version: crate::VERSION.to_string(), data_dir: root.display().to_string(), checks })
 }
 
 pub fn install(harness: &str, project_dir: &Path, binary: &str, print_only: bool) -> Result<Vec<InstallAction>> {
@@ -369,6 +474,7 @@ pub fn install(harness: &str, project_dir: &Path, binary: &str, print_only: bool
             "cursor" => install_cursor(project_dir, binary, print_only, &mut actions)?,
             "windsurf" => install_windsurf(project_dir, binary, print_only, &mut actions)?,
             "gemini" => install_gemini(project_dir, binary, print_only, &mut actions)?,
+            "capy" => install_capy(project_dir, binary, print_only, &mut actions)?,
             _ => unreachable!(),
         }
     }
@@ -523,6 +629,94 @@ fn install_windsurf(project_dir: &Path, binary: &str, print_only: bool, actions:
 fn install_gemini(project_dir: &Path, binary: &str, print_only: bool, actions: &mut Vec<InstallAction>) -> Result<()> {
     merge_mcp_servers(&config_path("gemini", project_dir), binary, "gemini", print_only, actions)?;
     install_instructions_block(&project_dir.join("GEMINI.md"), binary, "gemini", print_only, actions)
+}
+
+/// Plugin Capy (Agent Plugins 1.1.0) : manifeste, serveur MCP stdio et hooks
+/// natifs `sessionStart` (contexte + reprise) et `stop` (preuve obligatoire).
+fn install_capy(project_dir: &Path, binary: &str, print_only: bool, actions: &mut Vec<InstallAction>) -> Result<()> {
+    install_instructions_block(&project_dir.join("AGENTS.md"), binary, "capy", print_only, actions)?;
+    let plugin_dir = project_dir.join(".cairn").join("capy-plugin");
+    let manifest = json!({
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+        "name": "cairn",
+        "version": crate::VERSION,
+        "description": match lang() {
+            Lang::Fr => "Cairn — mémoire locale du projet : reprise de contexte au démarrage et preuve avant la fin de tour.",
+            Lang::En => "Cairn — local project memory: context handoff at session start and evidence before a turn ends.",
+        },
+        "extensions": {
+            "ai.capy": {
+                "displayName": "Cairn",
+                "hooks": "./hooks.ts"
+            }
+        }
+    });
+    write_if_changed(&plugin_dir.join("plugin.json"), &format!("{}\n", serde_json::to_string_pretty(&manifest)?), "capy", print_only, actions)?;
+    // Capy n'accepte qu'un nom nu (résolu dans le PATH) ou un chemin ./ pour
+    // la commande d'un serveur MCP de plugin : `cairn` installé fait référence.
+    let mcp = json!({
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+        "mcpServers": {
+            "cairn": { "type": "stdio", "command": "cairn", "args": ["mcp"] }
+        }
+    });
+    write_if_changed(&plugin_dir.join("mcp.json"), &format!("{}\n", serde_json::to_string_pretty(&mcp)?), "capy", print_only, actions)?;
+    write_if_changed(&plugin_dir.join("hooks.ts"), &capy_hooks(binary), "capy", print_only, actions)?;
+    // Format d'import direct : Settings → MCP & plugins → Add → Advanced → Import from Claude Code or Codex.
+    let import = json!({
+        "mcpServers": {
+            "cairn": { "command": binary, "args": ["mcp"] }
+        }
+    });
+    write_if_changed(&project_dir.join(".cairn").join("capy-mcp.json"), &format!("{}\n", serde_json::to_string_pretty(&import)?), "capy", print_only, actions)
+}
+
+fn js_string(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+}
+
+fn capy_hooks(binary: &str) -> String {
+    let binary = js_string(binary);
+    format!(
+        r#"import {{ definePlugin }} from "@capy/plugin-sdk";
+
+const cairn = {binary};
+
+export default definePlugin({{
+  name: "cairn",
+  hooks: {{
+    sessionStart: [
+      {{
+        id: "cairn-context",
+        description: "Load the Cairn project memory and context handoff at the start of every run",
+        timeoutSeconds: 30,
+        async run(_event, ctx) {{
+          const result = await ctx.exec(cairn, ["hook", "session-start", "--agent", "capy", "--path", ctx.repoDir]);
+          if (result.exitCode === 0 && result.stdout.trim()) {{
+            return {{ context: result.stdout.trim() }};
+          }}
+          return undefined;
+        }},
+      }},
+    ],
+    stop: [
+      {{
+        id: "cairn-stop",
+        description: "Require a recorded trace with verifiable evidence before the turn ends",
+        timeoutSeconds: 30,
+        async run(_event, ctx) {{
+          const result = await ctx.exec(cairn, ["hook", "stop", "--agent", "capy", "--path", ctx.repoDir]);
+          if (result.exitCode === 2) {{
+            return {{ block: result.stderr.trim() || "Cairn: record your work with evidence before finishing." }};
+          }}
+          return undefined;
+        }},
+      }},
+    ],
+  }},
+}});
+"#
+    )
 }
 
 fn install_instructions_block(path: &Path, binary: &str, harness: &str, print_only: bool, actions: &mut Vec<InstallAction>) -> Result<()> {

@@ -38,8 +38,10 @@ interface AppContextValue {
   saveDocument: (input: { projectId: string; kind: DocumentKind; title: string; markdown: string; documentId?: string | null }) => Promise<Document>;
   createNote: () => Promise<Document | null>;
   createTask: (title: string, details: string) => Promise<Task>;
-  updateTask: (id: string, status: TaskStatus, reason: string) => Promise<Task>;
-  addEvent: (input: { kind: EventKind; summary: string; details: string; taskId?: string | null }) => Promise<WorkEvent>;
+  updateTask: (id: string, status: TaskStatus, reason: string, evidence?: string) => Promise<Task>;
+  verifyTask: (id: string, evidence: string, reason?: string) => Promise<Task>;
+  addEvent: (input: { kind: EventKind; summary: string; details: string; evidence?: string; taskId?: string | null }) => Promise<WorkEvent>;
+  resumeContext: () => Promise<string>;
 }
 
 const AppContext = React.createContext<AppContextValue | null>(null);
@@ -242,8 +244,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateTask = React.useCallback(
-    async (taskId: string, status: TaskStatus, reason: string) => {
-      const task = await api.updateTask(taskId, status, reason);
+    async (taskId: string, status: TaskStatus, reason: string, evidence?: string) => {
+      const task = await api.updateTask(taskId, status, reason, evidence);
+      await refresh();
+      return task;
+    },
+    [refresh],
+  );
+
+  const verifyTask = React.useCallback(
+    async (taskId: string, evidence: string, reason?: string) => {
+      const task = await api.verifyTask(taskId, evidence, reason);
       await refresh();
       return task;
     },
@@ -251,15 +262,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addEvent = React.useCallback(
-    async (input: { kind: EventKind; summary: string; details: string; taskId?: string | null }) => {
+    async (input: { kind: EventKind; summary: string; details: string; evidence?: string; taskId?: string | null }) => {
       const id = activeRef.current;
       if (!id) throw new Error("Aucun projet actif");
-      const event = await api.addEvent({ projectId: id, taskId: input.taskId ?? null, kind: input.kind, summary: input.summary, details: input.details });
+      const event = await api.addEvent({ projectId: id, taskId: input.taskId ?? null, kind: input.kind, summary: input.summary, details: input.details, evidence: input.evidence });
       await refresh();
       return event;
     },
     [refresh],
   );
+
+  const resumeContext = React.useCallback(async () => {
+    const id = activeRef.current;
+    if (!id) throw new Error("Aucun projet actif");
+    return api.resume(id);
+  }, []);
 
   const value = React.useMemo<AppContextValue>(
     () => ({
@@ -299,9 +316,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createNote,
       createTask,
       updateTask,
+      verifyTask,
       addEvent,
+      resumeContext,
     }),
-    [projects, activeProjectId, workspace, page, loading, appInfo, theme, lang, t, setLang, toggleLang, sidebarCollapsed, paletteOpen, newProjectOpen, requestedDocumentId, setPage, selectProject, refresh, refreshAppInfo, installHarness, createProject, saveDocument, createNote, createTask, updateTask, addEvent],
+    [projects, activeProjectId, workspace, page, loading, appInfo, theme, lang, t, setLang, toggleLang, sidebarCollapsed, paletteOpen, newProjectOpen, requestedDocumentId, setPage, selectProject, refresh, refreshAppInfo, installHarness, createProject, saveDocument, createNote, createTask, updateTask, verifyTask, addEvent, resumeContext],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

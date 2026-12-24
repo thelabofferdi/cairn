@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useApp } from "@/store";
 import type { Document, EventKind, Task, TaskStatus, WorkEvent } from "@/lib/bridge";
+import { ShieldCheck } from "lucide-react";
 import { AgentBadge, documentMeta, EventIcon, eventKindMeta, KindIcon, StatusIcon, taskStatusMeta } from "@/lib/meta";
 import { dateTime, initials, relativeTime } from "@/lib/format";
 import type { Translate } from "@/lib/i18n";
@@ -65,6 +66,7 @@ const EVENT_COLORS: Record<EventKind, string> = {
 const TASK_COLORS: Record<TaskStatus, string> = {
   todo: "var(--muted-fg-3)",
   in_progress: "var(--primary)",
+  review: "var(--info)",
   blocked: "var(--attention)",
   done: "var(--success)",
   declined: "var(--destructive)",
@@ -405,6 +407,12 @@ function NodeDetail({ node, graph, onSelect }: { node: GraphNode; graph: Graph; 
             <p className={cn("mt-2.5 flex items-start gap-1.5 rounded-md px-2 py-1.5 text-2xs leading-relaxed", task.status === "declined" ? "bg-destructive-soft text-destructive" : "bg-attention-soft text-attention")}>
               <CircleAlert className="mt-px size-3 shrink-0" />
               <span className="min-w-0 break-words">{task.reason}</span>
+            </p>
+          )}
+          {task.evidence && (
+            <p className="mt-2.5 flex items-start gap-1.5 rounded-md bg-success-soft px-2 py-1.5 text-2xs leading-relaxed text-success">
+              <ShieldCheck className="mt-px size-3 shrink-0" />
+              <span className="min-w-0 break-words">{task.evidence}</span>
             </p>
           )}
         </div>

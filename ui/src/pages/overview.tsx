@@ -7,6 +7,7 @@ import {
   Copy,
   FilePlus2,
   FolderGit2,
+  GitBranch,
   ListChecks,
   Sparkles,
   Terminal,
@@ -18,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useApp } from "@/store";
-import type { EventKind } from "@/lib/bridge";
+import { api, type EventKind, type GitInfo } from "@/lib/bridge";
 import { AgentBadge, documentMeta, DOCUMENT_KINDS, EventIcon, KindIcon, StatusIcon, TASK_STATUSES, taskStatusMeta } from "@/lib/meta";
 import { dayKey, initials, relativeTime, shortDate } from "@/lib/format";
 import type { MessageKey } from "@/lib/i18n";
@@ -191,12 +192,42 @@ function GettingStarted() {
   );
 }
 
+function ProjectGit({ projectId }: { projectId: string }) {
+  const { t } = useApp();
+  const [git, setGit] = React.useState<GitInfo | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    api
+      .gitInfo(projectId)
+      .then((info) => {
+        if (!cancelled) setGit(info);
+      })
+      .catch(() => {
+        if (!cancelled) setGit(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+  if (!git || !git.repo) return null;
+  const detail = git.dirty ? t("overview.gitDirty", { count: git.changed_files.length }) : t("overview.gitClean");
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-muted-fg-2" title={git.subject ?? undefined}>
+      <GitBranch className="size-3.5 shrink-0" />
+      <span className="font-mono text-[12px]">{git.branch ?? "HEAD"}</span>
+      {git.commit && <span className="font-mono text-[11px] text-muted-fg-3">{git.commit}</span>}
+      <span className={cn("size-1.5 rounded-full", git.dirty ? "bg-attention" : "bg-success")} />
+      <span className="text-muted-fg-3">{detail}</span>
+    </span>
+  );
+}
+
 export function OverviewPage() {
-  const { workspace, appInfo, setPage, requestDocument, createNote, t, lang } = useApp();
+  const { workspace, appInfo, setPage, requestDocument, createNote, resumeContext, t, lang } = useApp();
   if (!workspace) return null;
   const { summary, documents, events, tasks } = workspace;
   const { project, tasks: counts } = summary;
-  const total = counts.todo + counts.in_progress + counts.blocked + counts.done + counts.declined;
+  const total = counts.todo + counts.in_progress + counts.review + counts.blocked + counts.done + counts.declined;
   const recent = events.slice(0, 6);
   const agents = summary.agents
     .map((agent) => {
@@ -208,7 +239,7 @@ export function OverviewPage() {
     .map((kind) => documents.find((doc) => doc.kind === kind))
     .filter(Boolean);
   const notes = documents.filter((doc) => doc.kind === "note");
-  const nextSteps = tasks.filter((task) => task.status === "in_progress" || task.status === "todo").slice(0, 5);
+  const nextSteps = tasks.filter((task) => task.status === "in_progress" || task.status === "review" || task.status === "todo").slice(0, 5);
   const last14 = events.filter((event) => Date.now() - new Date(event.created_at).getTime() <= DAYS * 86_400_000);
 
   const onNewNote = async () => {
@@ -220,6 +251,15 @@ export function OverviewPage() {
       }
     } catch (error) {
       toast.error(t("common.createFailed"), { description: String(error) });
+    }
+  };
+
+  const onCopyContext = async () => {
+    try {
+      const markdown = await resumeContext();
+      await copyText(markdown, t("overview.copyContextDone"), t("common.copyFailed"));
+    } catch (error) {
+      toast.error(t("common.copyFailed"), { description: String(error) });
     }
   };
 
@@ -241,9 +281,15 @@ export function OverviewPage() {
               </button>
               <span className="text-muted-fg-3">·</span>
               <span className="text-xs text-muted-fg-3">{t("overview.createdOn", { date: shortDate(project.created_at, lang) })}</span>
+              <span className="text-muted-fg-3">·</span>
+              <ProjectGit projectId={project.id} />
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => void onCopyContext()} title={t("overview.copyContextTitle")}>
+              <Copy />
+              {t("overview.copyContext")}
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setPage("kanban")}>
               {t("overview.openKanban")}
             </Button>

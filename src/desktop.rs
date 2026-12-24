@@ -73,10 +73,18 @@ async fn create_task(state: State<'_, AppState>, project_id: Uuid, title: String
 }
 
 #[tauri::command]
-async fn update_task(state: State<'_, AppState>, id: Uuid, status: TaskStatus, reason: String) -> Result<Task, String> {
+async fn update_task(state: State<'_, AppState>, id: Uuid, status: TaskStatus, reason: String, evidence: Option<String>) -> Result<Task, String> {
     state
         .store
-        .update_task(id, UpdateTask { status, reason, agent: "moi".into() })
+        .update_task(id, UpdateTask { status, reason, evidence: evidence.unwrap_or_default(), agent: "moi".into() })
+        .map_err(message)
+}
+
+#[tauri::command]
+async fn verify_task(state: State<'_, AppState>, id: Uuid, evidence: String, reason: Option<String>) -> Result<Task, String> {
+    state
+        .store
+        .update_task(id, UpdateTask { status: TaskStatus::Done, reason: reason.unwrap_or_default(), evidence, agent: "moi".into() })
         .map_err(message)
 }
 
@@ -88,11 +96,38 @@ async fn add_event(
     kind: EventKind,
     summary: String,
     details: String,
+    evidence: Option<String>,
 ) -> Result<WorkEvent, String> {
     state
         .store
-        .add_event(NewEvent { project_id, task_id, kind, summary, details, agent: "moi".into() })
+        .add_event(NewEvent { project_id, task_id, kind, summary, details, evidence: evidence.unwrap_or_default(), agent: "moi".into() })
         .map_err(message)
+}
+
+#[tauri::command]
+async fn resume(state: State<'_, AppState>, project_id: Uuid) -> Result<String, String> {
+    state.store.resume_markdown(project_id).map_err(message)
+}
+
+#[tauri::command]
+async fn search(state: State<'_, AppState>, query: String, project_id: Option<Uuid>) -> Result<SearchResults, String> {
+    state.store.search(&query, project_id).map_err(message)
+}
+
+#[tauri::command]
+async fn git_info(state: State<'_, AppState>, project_id: Uuid) -> Result<GitInfo, String> {
+    let workspace = state.store.workspace(project_id).map_err(message)?;
+    Ok(crate::storage::git_info(std::path::Path::new(&workspace.summary.project.repo_path)))
+}
+
+#[tauri::command]
+async fn restore_revision(state: State<'_, AppState>, document_id: Uuid, revision: u64) -> Result<Document, String> {
+    state.store.restore_revision(document_id, revision, "moi").map_err(message)
+}
+
+#[tauri::command]
+async fn doctor(state: State<'_, AppState>) -> Result<DoctorReport, String> {
+    crate::harness::doctor(&state.store).map_err(message)
 }
 
 fn project_dir(state: &AppState, project_id: Option<Uuid>) -> Result<std::path::PathBuf, String> {
@@ -184,7 +219,13 @@ pub fn run(store: Store, port: u16) -> Result<()> {
             add_event,
             app_info,
             install_harness,
-            pick_folder
+            pick_folder,
+            verify_task,
+            resume,
+            search,
+            git_info,
+            restore_revision,
+            doctor
         ])
         .run(tauri::generate_context!())
         .map_err(|error| anyhow!(error.to_string()))

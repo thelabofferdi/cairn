@@ -50,8 +50,8 @@ function Sidebar() {
   const { projects, activeProjectId, workspace, page, setPage, selectProject, sidebarCollapsed, toggleSidebar, theme, toggleTheme, appInfo, setNewProjectOpen, t, lang, toggleLang } = useApp();
   const counts: Partial<Record<Page, number>> = {
     documents: workspace?.documents.length,
-    tasks: workspace ? workspace.summary.tasks.todo + workspace.summary.tasks.in_progress + workspace.summary.tasks.blocked : undefined,
-    kanban: workspace ? workspace.summary.tasks.todo + workspace.summary.tasks.in_progress + workspace.summary.tasks.blocked : undefined,
+    tasks: workspace ? workspace.summary.tasks.todo + workspace.summary.tasks.in_progress + workspace.summary.tasks.review + workspace.summary.tasks.blocked : undefined,
+    kanban: workspace ? workspace.summary.tasks.todo + workspace.summary.tasks.in_progress + workspace.summary.tasks.review + workspace.summary.tasks.blocked : undefined,
     journal: workspace?.summary.event_count,
   };
 
@@ -162,7 +162,7 @@ function Sidebar() {
                 >
                   <FolderGit2 className={cn("size-4 shrink-0", active ? "text-primary-ink" : "text-muted-fg-2 group-hover:text-fg")} />
                   <span className="min-w-0 flex-1 truncate">{summary.project.name}</span>
-                  {summary.tasks.todo + summary.tasks.in_progress + summary.tasks.blocked + summary.tasks.done + summary.tasks.declined > 0 && (
+                  {summary.tasks.todo + summary.tasks.in_progress + summary.tasks.review + summary.tasks.blocked + summary.tasks.done + summary.tasks.declined > 0 && (
                     <span className="text-2xs tabular-nums text-muted-fg-3">{summary.tasks.completion}%</span>
                   )}
                 </button>

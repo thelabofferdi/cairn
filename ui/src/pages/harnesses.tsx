@@ -119,6 +119,21 @@ args = ["mcp"]`,
   }
 }`,
   },
+  {
+    id: "capy",
+    name: "Capy",
+    taglineKey: "harnesses.tagline.capy",
+    configLabel: ".cairn/capy-plugin/{plugin.json,mcp.json,hooks.ts} + AGENTS.md",
+    enforcement: "hook",
+    config: () => `{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "cairn",
+  "version": "0.2.0",
+  "extensions": {
+    "ai.capy": { "displayName": "Cairn", "hooks": "./hooks.ts" }
+  }
+}`,
+  },
 ];
 
 const ENFORCEMENT_ROWS: { id: string; harness: string; connectionKey: MessageKey; obligationKey: MessageKey; strong: boolean }[] = [
@@ -128,6 +143,7 @@ const ENFORCEMENT_ROWS: { id: string; harness: string; connectionKey: MessageKey
   { id: "cursor", harness: "Cursor", connectionKey: "harnesses.conn.cursor", obligationKey: "harnesses.rowRepoObligation", strong: false },
   { id: "windsurf", harness: "Windsurf", connectionKey: "harnesses.conn.windsurf", obligationKey: "harnesses.rowWindsurfObligation", strong: false },
   { id: "gemini", harness: "Gemini CLI", connectionKey: "harnesses.conn.gemini", obligationKey: "harnesses.rowRepoObligation", strong: false },
+  { id: "capy", harness: "Capy", connectionKey: "harnesses.conn.capy", obligationKey: "harnesses.rowCapyObligation", strong: true },
 ];
 
 function fallbackHarnesses(): HarnessStatus[] {
@@ -181,6 +197,7 @@ cairn install --harness all
 cairn install --harness claude
 cairn install --harness opencode
 cairn install --harness codex
+cairn install --harness capy
 
 # Prévisualiser sans rien écrire
 cairn install --harness all --print`
@@ -191,6 +208,7 @@ cairn install --harness all
 cairn install --harness claude
 cairn install --harness opencode
 cairn install --harness codex
+cairn install --harness capy
 
 # Preview without writing anything
 cairn install --harness all --print`;
@@ -205,8 +223,9 @@ Pendant le travail :
 - Enregistrer les tâches prévues avec \`cairn task new\`.
 - Maintenir PRD, design et architecture avec \`cairn doc\`.
 - Documenter les décisions et résultats avec \`cairn log\`.
-- Passer les tâches à \`in_progress\` puis \`done\` selon l'état réellement validé.
-- Pour \`blocked\` et \`declined\`, fournir toujours \`--reason\`.
+- Passer les tâches à \`in_progress\` puis \`review\` ou \`done\` selon l'état réellement validé.
+- Pour \`blocked\` et \`declined\`, fournir toujours \`--reason\` ; pour \`done\`, fournir \`--evidence "commit, test, fichier"\`.
+- Reprendre le contexte avec \`cairn resume --path "$PWD"\`.
 
 Avant de terminer : \`cairn check --path "$PWD" --agent "<nom-de-l-agent>"\` doit répondre ok.`
       : `## Cairn journal
@@ -218,8 +237,9 @@ While working:
 - Record planned tasks with \`cairn task new\`.
 - Keep PRD, design and architecture up to date with \`cairn doc\`.
 - Document decisions and results with \`cairn log\`.
-- Move tasks to \`in_progress\` then \`done\` according to what is actually validated.
-- For \`blocked\` and \`declined\`, always provide \`--reason\`.
+- Move tasks to \`in_progress\` then \`review\` or \`done\` according to what is actually validated.
+- For \`blocked\` and \`declined\`, always provide \`--reason\`; for \`done\`, provide \`--evidence "commit, test, file"\`.
+- Reload context with \`cairn resume --path "$PWD"\`.
 
 Before finishing: \`cairn check --path "$PWD" --agent "<agent-name>"\` must answer ok.`;
   const cli =
@@ -231,11 +251,14 @@ cairn start --path "$PWD" --agent opencode
 cairn log --project "<UUID>" --kind decision \\
   --summary "Pas de cloud pour les données" --agent opencode
 
-# Ajouter une tâche et la clôturer
+# Ajouter une tâche et la clôturer avec sa preuve
 cairn task new --project "<UUID>" --title "Tester le journal" --agent opencode
-cairn task set "<UUID-TÂCHE>" --status done --reason "Tests validés" --agent opencode
+cairn task verify "<UUID-TÂCHE>" --evidence "cargo test : 12 verts" --agent opencode
 
-# Vérifier qu'une trace existe depuis le début de la session
+# Reprendre le contexte du projet en Markdown
+cairn resume --path "$PWD"
+
+# Vérifier qu'une trace avec preuve existe depuis le début de la session
 cairn check --path "$PWD" --agent opencode`
       : `# Create or resume the workspace for the current repository
 cairn start --path "$PWD" --agent opencode
@@ -244,11 +267,14 @@ cairn start --path "$PWD" --agent opencode
 cairn log --project "<UUID>" --kind decision \\
   --summary "No cloud for the data" --agent opencode
 
-# Add a task and close it
+# Add a task and close it with its evidence
 cairn task new --project "<UUID>" --title "Test the journal" --agent opencode
-cairn task set "<TASK-UUID>" --status done --reason "Tests passed" --agent opencode
+cairn task verify "<TASK-UUID>" --evidence "cargo test: 12 passed" --agent opencode
 
-# Check that a trace exists since the session started
+# Reload the project context as Markdown
+cairn resume --path "$PWD"
+
+# Check that a trace with evidence exists since the session started
 cairn check --path "$PWD" --agent opencode`;
 
   const agents = workspace?.summary.agents ?? [];
@@ -288,7 +314,7 @@ cairn check --path "$PWD" --agent opencode`;
               <ShieldCheck className="size-3.5" />
               {t("harnesses.privacy")}
             </div>
-            <p className="mt-2 text-sm font-medium text-fg">{t("harnesses.localVersion", { version: appInfo?.version ?? "0.1.1" })}</p>
+            <p className="mt-2 text-sm font-medium text-fg">{t("harnesses.localVersion", { version: appInfo?.version ?? "0.2.0" })}</p>
             <p className="mt-1 text-2xs text-muted-fg-3">{t("harnesses.detected", { detected, total: harnesses.length })}</p>
           </Card>
         </div>
@@ -431,6 +457,7 @@ cairn check --path "$PWD" --agent opencode`;
                       <dd className="min-w-0 truncate text-muted-fg-2">{meta.configLabel}</dd>
                     </div>
                   </dl>
+                  {meta.id === "capy" && <p className="rounded-md border border-border-1 bg-panel px-2.5 py-2 text-2xs leading-relaxed text-muted-fg-2">{t("harnesses.capyHint")}</p>}
                   <div className="mt-auto flex flex-col gap-2">
                     <Button size="sm" variant={status?.config_exists ? "outline" : "default"} className="w-full" onClick={() => void connect(meta.id, meta.name)} disabled={installing !== null}>
                       {installing === meta.id ? <Loader2 className="animate-spin" /> : <Plug />}

@@ -8,12 +8,14 @@ Cairn associe un espace de documentation à chaque dépôt de code. Vous et vos 
 
 - **Un projet = un dépôt local** : son chemin absolu est son identité stable. Reprendre un projet ne réinitialise jamais ses documents.
 - **Documents Markdown versionnés** : PRD, design, architecture et notes indépendantes. Chaque sauvegarde crée une révision avec son auteur et sa date.
-- **Boucle de travail complète** : à faire → en cours → terminée ; une tâche peut aussi être bloquée ou refusée avec un motif obligatoire.
-- **Journal append-only** : début de session, progression, notes, décisions et problèmes, reliés éventuellement à une tâche. Chaque création ou révision de document est journalisée automatiquement.
+- **Boucle de travail complète et prouvée** : à faire → en cours → en revue → terminée ; une tâche peut aussi être bloquée ou refusée avec un motif obligatoire. Une tâche terminée exige une **preuve vérifiable** (`--evidence "commit, test, fichier"` ou `cairn task verify`), conservée dans le journal et les miroirs Markdown.
+- **Journal append-only** : début de session, progression, notes, décisions et problèmes, reliés éventuellement à une tâche, avec leur preuve vérifiable. Chaque création ou révision de document est journalisée automatiquement.
+- **Reprise de contexte, recherche et Git** : `cairn resume` (ou l’outil MCP `context_pack`, ou le bouton « Copier le contexte ») produit un résumé Markdown prêt à coller dans un prompt — décisions récentes, tâches en cours, documents clés, activité. `cairn search` cherche dans les documents, tâches et le journal ; `cairn git` donne branche, dernier commit et fichiers modifiés. L’historique des révisions permet de restaurer une version précédente dans une nouvelle révision.
+- **Diagnostic et sauvegardes** : `cairn doctor` vérifie dossier de données, intégrité SQLite, permissions, git, API locale et harnais détectés ; `cairn backup` / `cairn restore` créent et restaurent une copie cohérente de la base.
 - **Suivi de productivité factuel** : nombre de tâches terminées, taux d’achèvement, activité et problèmes. Ce sont des indicateurs déclarés par les agents, pas une mesure automatique de leur efficacité.
 - **Exports Markdown** : la source de vérité est SQLite ; un miroir lisible est régénéré dans `projects/<uuid>/` après chaque opération.
-- **Interface de bureau Tauri + React, bilingue FR/EN** : sept écrans — Vue d’ensemble (anneau d’avancement, rythme d’activité sur 14 jours, prochaines étapes, guide de démarrage), Documents (éditeur Markdown, aperçu partagé, historique des révisions), Tâches (panneau de détail, motifs obligatoires), **Kanban** (colonnes par statut, filtre par agent, glisser-déposer, motif obligatoire pour bloquée ou refusée), **Trace** (graphe relationnel Agents → Journal → Tâches → Documents, survol, sélection, étapes chronologiques), Journal (filtres par type et par agent) et **Harnais** (détection des binaires, commandes d’installation, hooks d’obligation). Un onboarding en trois étapes (bienvenue, dépôt avec sélecteur de dossier natif, harnais avec bouton « Connecter les harnais ») accueille les nouveaux espaces. Palette de commandes (⌘K), thème clair/sombre et bascule de langue dans l’en-tête. Le langage visuel reprend les tokens de Capy (palette oklch, Inter + Geist Mono, bordures filaires, ombres en couches).
-- **Harnais tenus de rendre des comptes** : `cairn install --harness all` — ou le bouton « Connecter » de l’écran Harnais, qui exécute la même installation dans le dépôt actif et rafraîchit les statuts — fusionne les configs MCP (Claude Code, OpenCode, Codex CLI, Cursor, Windsurf, Gemini CLI) et installe les hooks. Le hook `Stop` de Claude Code bloque l’arrêt (code 2) tant qu’aucune tâche, aucun document et aucune entrée de journal n’ont été consignés depuis le début de la session ; `cairn check` offre le même contrôle en CLI.
+- **Interface de bureau Tauri + React, bilingue FR/EN** : sept écrans — Vue d’ensemble (anneau d’avancement, rythme d’activité sur 14 jours, prochaines étapes, guide de démarrage), Documents (éditeur Markdown, aperçu partagé, historique des révisions avec restauration), Tâches (panneau de détail, motifs obligatoires, preuve vérifiable et dialogue de vérification), **Kanban** (six colonnes dont « En revue », filtre par agent, glisser-déposer, motif obligatoire pour bloquée ou refusée, preuve obligatoire pour terminée), **Trace** (graphe relationnel Agents → Journal → Tâches → Documents, survol, sélection, étapes chronologiques), Journal (filtres par type et par agent) et **Harnais** (détection des binaires, commandes d’installation, hooks d’obligation). Un onboarding en trois étapes (bienvenue, dépôt avec sélecteur de dossier natif, harnais avec bouton « Connecter les harnais ») accueille les nouveaux espaces. Palette de commandes (⌘K) avec recherche plein texte dans les documents, tâches et journal, thème clair/sombre et bascule de langue dans l’en-tête. Le langage visuel reprend les tokens de Capy (palette oklch, Inter + Geist Mono, bordures filaires, ombres en couches).
+- **Harnais tenus de rendre des comptes** : `cairn install --harness all` — ou le bouton « Connecter » de l’écran Harnais, qui exécute la même installation dans le dépôt actif et rafraîchit les statuts — fusionne les configs MCP (Claude Code, OpenCode, Codex CLI, Cursor, Windsurf, Gemini CLI, **Capy**) et installe les hooks. Le hook `Stop` de Claude Code et les hooks natifs du plugin Capy bloquent l’arrêt (code 2) tant qu’aucune trace avec preuve vérifiable n’a été consignée depuis le début de la session ; `cairn check` offre le même contrôle en CLI.
 - **Landing page bilingue et exécutables** : page de présentation statique dans `landing/` (FR/EN, thème clair/sombre, captures réelles, section de téléchargement) publiée sur GitHub Pages, et paquets générés par la CI — archive Linux `.tar.gz`, paquet `.deb`, archive Windows avec `cairn.exe` + `install.ps1`, archives macOS — publiés sur GitHub Releases à chaque tag `v*`.
 
 ## Lancer l’application
@@ -57,17 +59,17 @@ CAIRN_LANG=en cairn check --path "$PWD" --agent claude
 Depuis le dépôt à instrumenter :
 
 ```bash
-cairn install --harness all          # ou claude, opencode, codex, cursor, windsurf, gemini
+cairn install --harness all          # ou claude, opencode, codex, cursor, windsurf, gemini, capy
 cairn install --harness all --print  # prévisualiser sans rien écrire
 ```
 
-Depuis l’interface (écran Harnais ou étape 3 de l’onboarding), le bouton « Connecter » exécute cette installation pour le dépôt actif sans passer par la CLI. `cairn install` fusionne les fichiers existants sans les écraser : `.mcp.json` et `.claude/settings.json` (hooks `SessionStart` et `Stop`) pour Claude Code, `opencode.json` + `.cairn/instructions.md` pour OpenCode, `~/.codex/config.toml` + `AGENTS.md` pour Codex CLI, `.cursor/mcp.json` + `AGENTS.md` pour Cursor, `~/.codeium/windsurf/mcp_config.json` + `.windsurf/rules/cairn.md` pour Windsurf, `~/.gemini/settings.json` + `GEMINI.md` pour Gemini CLI.
+Depuis l’interface (écran Harnais ou étape 3 de l’onboarding), le bouton « Connecter » exécute cette installation pour le dépôt actif sans passer par la CLI. `cairn install` fusionne les fichiers existants sans les écraser : `.mcp.json` et `.claude/settings.json` (hooks `SessionStart` et `Stop`) pour Claude Code, `opencode.json` + `.cairn/instructions.md` pour OpenCode, `~/.codex/config.toml` + `AGENTS.md` pour Codex CLI, `.cursor/mcp.json` + `AGENTS.md` pour Cursor, `~/.codeium/windsurf/mcp_config.json` + `.windsurf/rules/cairn.md` pour Windsurf, `~/.gemini/settings.json` + `GEMINI.md` pour Gemini CLI, et pour **Capy** : `.cairn/capy-plugin/` (`plugin.json`, `mcp.json`, `hooks.ts` — plugin Agent Plugins 1.1.0 avec hooks natifs `sessionStart` et `stop`) + `AGENTS.md` + `.cairn/capy-mcp.json` (format d’import MCP).
 
 ### Obligation de rendre des comptes
 
-- `cairn hook session-start` (hook `SessionStart` de Claude Code) crée ou reprend l’espace du dépôt et imprime les consignes injectées dans le contexte de l’agent.
-- `cairn hook stop` (hook `Stop` de Claude Code) lit le JSON fourni sur stdin (`cwd`), retrouve le projet et vérifie qu’une activité non-session de l’agent existe depuis le dernier démarrage de session. Sinon il écrit un message actionnable sur stderr et sort avec le code **2** : Claude Code bloque l’arrêt et demande à l’agent de consigner son travail.
-- `cairn check --path "$PWD" --agent claude` renvoie le même rapport en JSON (`ok`, `events`, `tasks`, `documents`, `since`) et sort avec le code 1 si rien n’est consigné — utile pour les scripts, la CI et les harnais sans hook bloquant.
+- `cairn hook session-start` (hook `SessionStart` de Claude Code, hook `sessionStart` du plugin Capy) crée ou reprend l’espace du dépôt et imprime les consignes et la reprise de contexte (`cairn resume`) injectées dans le contexte de l’agent.
+- `cairn hook stop` (hook `Stop` de Claude Code, hook `stop` du plugin Capy) lit le JSON fourni sur stdin (`cwd`), retrouve le projet et vérifie qu’une activité non-session de l’agent existe depuis le dernier démarrage de session et qu’elle porte au moins une preuve vérifiable. Sinon il écrit un message actionnable sur stderr et sort avec le code **2** : Claude Code ou Capy bloque l’arrêt et demande à l’agent de consigner son travail avec sa preuve.
+- `cairn check --path "$PWD" --agent claude` renvoie le même rapport en JSON (`ok`, `events`, `tasks`, `documents`, `evidence`, `since`) et sort avec le code 1 si rien n’est consigné ou si aucune preuve n’est présente — utile pour les scripts, la CI et les harnais sans hook bloquant.
 
 Les hooks ne bloquent que les agents passés par `session-start` ou `project_start` : un autre harnais qui n’a pas ouvert de session dans le projet n’est jamais bloqué par erreur.
 
@@ -86,10 +88,11 @@ Puis configurez votre agent pour lancer `<emplacement-absolu-du-binaire> mcp` (o
 | `project_start` | Créer ou reprendre l’espace du dépôt courant |
 | `project_list` | Lister les espaces et leurs indicateurs (objet `{ "projects": [...] }` dans `structuredContent`) |
 | `project_status` | Relire documents, tâches et journal |
+| `context_pack` | Reprendre le contexte du projet en Markdown (décisions, tâches, documents, activité) |
 | `document_write` | Rédiger un document, une révision ou une note |
 | `task_create` | Ajouter une tâche avec son contexte |
-| `task_update` | Actualiser le statut et le motif |
-| `journal_append` | Consigner un progrès, une décision ou un problème |
+| `task_update` | Actualiser le statut, le motif et la preuve vérifiable (obligatoire pour `done`) |
+| `journal_append` | Consigner un progrès, une décision ou un problème avec sa preuve |
 
 Le serveur MCP stdio écrit directement dans la base locale du dossier de données (partagé avec l’interface grâce au WAL) afin de rester fiable même si l’application est relancée. Si `CAIRN_URL` et `CAIRN_TOKEN` sont définis, il passe par cette API HTTP.
 
@@ -107,8 +110,15 @@ cairn doc --project "<UUID-DU-PROJET>" --kind prd \
 cairn task new --project "<UUID-DU-PROJET>" \
   --title "Implémenter la synchronisation locale" --agent claude
 
-cairn task set "<UUID-DE-LA-TACHE>" --status done \
-  --reason "Tests cargo test validés" --agent claude
+cairn task verify "<UUID-DE-LA-TACHE>" \
+  --evidence "cargo test : 12 verts · commit abc1234" --agent claude
+
+cairn resume --path "$PWD"            # reprise de contexte Markdown
+cairn search "synchronisation" --project "<UUID-DU-PROJET>"
+cairn git "<UUID-DU-PROJET>"             # branche, dernier commit, fichiers modifiés
+cairn doctor                         # diagnostic local
+cairn backup --output sauvegarde.sqlite3
+cairn restore sauvegarde.sqlite3
 
 cairn log --project "<UUID-DU-PROJET>" --kind problem \
   --summary "Synchronisation interrompue" \
@@ -122,7 +132,7 @@ Les sorties CLI sont du JSON. Utilisez `--help` sur la commande ou une sous-comm
 ## Données et sécurité
 
 - Par défaut, les données se trouvent dans le dossier applicatif de l’utilisateur : sous Linux, typiquement `~/.local/share/cairn/`.
-- `cairn.sqlite3` contient l’état courant et toutes les révisions. `write.lock` est le verrou éphémère qui sérialise les écritures de l’interface, de la CLI et des processus MCP.
+- `cairn.sqlite3` contient l’état courant et toutes les révisions. `write.lock` est le verrou éphémère qui sérialise les écritures de l’interface, de la CLI et des processus MCP. `backups/` reçoit les sauvegardes créées par `cairn backup`.
 - `projects/<uuid>/` contient `prd.md`, `design.md`, `architecture.md`, `notes/`, `tasks.md`, `journal.md` et `project.json`.
 - `agent.json` est écrit avec les permissions `0600` et contient l’adresse locale ainsi que le jeton bearer de la session. Ne le partagez pas. Toute mutation de l’API exige ce jeton.
 - Le serveur n’écoute pas sur le réseau et ne sert pas de page web publique. Il accepte des requêtes locales d’outils auxquels vous avez donné accès.
@@ -132,7 +142,7 @@ Les sorties CLI sont du JSON. Utilisez `--help` sur la commande ou une sous-comm
 
 La première version privilégie les données locales, une interface native et l’interopérabilité des agents. Elle n’embarque pas Firebase, Google Drive, Google Tasks ou la connexion de l’ancien prototype. L’ancien code React reste disponible dans l’historique Git.
 
-L’autonomie signifie que l’agent **appelle les outils** pendant son travail. Cairn n’observe pas arbitrairement les processus ou les fichiers du PC. Une intégration MCP active, les hooks installés par `cairn install` ou la [consigne à ajouter aux instructions de votre agent](docs/AGENT-INTEGRATION.md#consigne-à-ajouter-à-votre-agent) sont nécessaires pour déclencher cette boucle. Le hook `Stop` bloquant est propre à Claude Code ; pour OpenCode, Codex, Cursor, Windsurf et Gemini, l’obligation repose sur les consignes injectées (instructions MCP, `AGENTS.md`, `GEMINI.md`, règles Windsurf) et sur `cairn check`. Les exports ne remplacent pas encore une sauvegarde chiffrée hors du PC.
+L’autonomie signifie que l’agent **appelle les outils** pendant son travail. Cairn n’observe pas arbitrairement les processus ou les fichiers du PC. Une intégration MCP active, les hooks installés par `cairn install` ou la [consigne à ajouter aux instructions de votre agent](docs/AGENT-INTEGRATION.md#consigne-à-ajouter-à-votre-agent) sont nécessaires pour déclencher cette boucle. Les hooks bloquants sont propres à Claude Code et à Capy (plugin local) ; pour OpenCode, Codex, Cursor, Windsurf et Gemini, l’obligation repose sur les consignes injectées (instructions MCP, `AGENTS.md`, `GEMINI.md`, règles Windsurf) et sur `cairn check`. Les exports ne remplacent pas encore une sauvegarde chiffrée hors du PC.
 
 ## Landing page et exécutables
 
@@ -151,7 +161,7 @@ L’autonomie signifie que l’agent **appelle les outils** pendant son travail.
 ```bash
 # Construire localement (Linux) : archive + .deb + sommes
 pnpm -C ui build && cargo build --release && bash scripts/package.sh
-sudo apt install ./dist/cairn_0.1.1_amd64.deb
+sudo apt install ./dist/cairn_0.2.0_amd64.deb
 ```
 
 ## Développer

@@ -3,12 +3,13 @@ use anyhow::Result;
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, Request, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, patch, post},
 };
+use serde::Deserialize;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -21,7 +22,11 @@ pub fn router(store: Store, token: String) -> Router {
         .route("/projects", get(list_projects).post(start_project))
         .route("/projects/{id}", get(get_workspace))
         .route("/projects/{id}/documents", get(list_documents))
+        .route("/projects/{id}/resume", get(get_resume))
+        .route("/projects/{id}/git", get(get_git))
+        .route("/search", get(search))
         .route("/documents", post(write_document))
+        .route("/documents/{id}/restore", post(restore_document))
         .route("/tasks", post(create_task))
         .route("/tasks/{id}", patch(update_task))
         .route("/events", post(append_event))
@@ -48,6 +53,15 @@ async fn write_document(State(store): State<Store>, Json(request): Json<WriteDoc
 async fn create_task(State(store): State<Store>, Json(request): Json<NewTask>) -> Result<Json<Task>, AppError> { Ok(Json(store.create_task(request)?)) }
 async fn update_task(State(store): State<Store>, Path(id): Path<Uuid>, Json(request): Json<UpdateTask>) -> Result<Json<Task>, AppError> { Ok(Json(store.update_task(id, request)?)) }
 async fn append_event(State(store): State<Store>, Json(request): Json<NewEvent>) -> Result<Json<WorkEvent>, AppError> { Ok(Json(store.add_event(request)?)) }
+async fn get_resume(State(store): State<Store>, Path(id): Path<Uuid>) -> Result<Json<ResumeResponse>, AppError> { Ok(Json(ResumeResponse { markdown: store.resume_markdown(id)? })) }
+async fn get_git(State(store): State<Store>, Path(id): Path<Uuid>) -> Result<Json<GitInfo>, AppError> {
+    let workspace = store.workspace(id)?;
+    Ok(Json(crate::storage::git_info(std::path::Path::new(&workspace.summary.project.repo_path))))
+}
+#[derive(Deserialize)]
+struct SearchQuery { q: String, project_id: Option<Uuid> }
+async fn search(State(store): State<Store>, Query(query): Query<SearchQuery>) -> Result<Json<SearchResults>, AppError> { Ok(Json(store.search(&query.q, query.project_id)?)) }
+async fn restore_document(State(store): State<Store>, Path(id): Path<Uuid>, Json(request): Json<RestoreRequest>) -> Result<Json<Document>, AppError> { Ok(Json(store.restore_revision(id, request.revision, &request.agent)?)) }
 
 pub struct AppError(StatusCode, anyhow::Error);
 impl<E: Into<anyhow::Error>> From<E> for AppError {

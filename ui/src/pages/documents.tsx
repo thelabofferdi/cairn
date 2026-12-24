@@ -1,7 +1,7 @@
 import * as React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Clock3, Eye, FilePlus2, History, Pencil, Plus, Save, Search, SplitSquareHorizontal } from "lucide-react";
+import { Check, Clock3, Eye, FilePlus2, History, Pencil, Plus, RotateCcw, Save, Search, SplitSquareHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,6 +46,7 @@ export function DocumentsPage() {
   const [revisions, setRevisions] = React.useState<Revision[]>([]);
   const [revisionId, setRevisionId] = React.useState<number | null>(null);
   const [historyLoading, setHistoryLoading] = React.useState(false);
+  const [restoring, setRestoring] = React.useState(false);
   const revisionRef = React.useRef<{ id: string; revision: number } | null>(null);
 
   const selected = documents.find((doc) => doc.id === selectedId) ?? null;
@@ -159,6 +160,22 @@ export function DocumentsPage() {
   const essentials = documents.filter((doc) => doc.kind !== "note" && matches(doc));
   const notes = documents.filter((doc) => doc.kind === "note" && matches(doc));
   const activeRevision = revisions.find((revision) => revision.id === revisionId) ?? revisions[0] ?? null;
+
+  const restoreRevision = async () => {
+    if (!selected || !activeRevision || restoring) return;
+    setRestoring(true);
+    try {
+      const updated = await api.restoreRevision(selected.id, activeRevision.revision);
+      await refresh();
+      openDocument(updated);
+      setHistoryOpen(false);
+      toast.success(t("documents.restored"), { description: t("documents.restoredDesc", { n: activeRevision.revision, revision: updated.revision }) });
+    } catch (error) {
+      toast.error(t("documents.restoreFailed"), { description: String(error) });
+    } finally {
+      setRestoring(false);
+    }
+  };
 
   return (
     <div className="flex h-full min-h-0">
@@ -373,6 +390,18 @@ export function DocumentsPage() {
                 </div>
                 {activeRevision && (
                   <div className="rounded-lg border border-border-1 bg-card p-4 shadow-plate">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border-1 pb-3">
+                      <p className="max-w-[220px] text-2xs leading-relaxed text-muted-fg-3">{t("documents.restoreHint")}</p>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => void restoreRevision()}
+                        disabled={restoring || activeRevision.revision === selected?.revision}
+                      >
+                        <RotateCcw />
+                        {t("documents.restore")}
+                      </Button>
+                    </div>
                     <Markdown>{activeRevision.markdown}</Markdown>
                   </div>
                 )}

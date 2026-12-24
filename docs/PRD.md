@@ -28,13 +28,17 @@ Un carnet d’ingénierie local et fiable, qui appartient au projet plutôt qu�
 - Une correspondance unique entre chemin canonique et espace de projet.
 - Initialisation automatique des trois documents structurants : PRD, design, architecture.
 - Notes indépendantes, titres et contenus Markdown autorisés.
-- Consultation de tous les projets locaux et recherche dans leurs documents.
+- Consultation de tous les projets locaux et recherche plein texte dans les documents, tâches et journal.
+- Reprise de contexte en Markdown (`cairn resume`, outil MCP `context_pack`, bouton « Copier le contexte »).
+- Restauration d’une révision précédente dans une nouvelle révision.
+- Contexte Git du dépôt (branche, dernier commit, fichiers modifiés).
+- Diagnostic local (`cairn doctor`) et sauvegarde/restauration de la base (`cairn backup`, `cairn restore`).
 
 ### Historique et productivité
 
 - Révision auteur/date/immutable des documents.
-- Tâches : à faire, en cours, bloquées, terminées, refusées.
-- Journal d’événements append-only avec auteur, date et type.
+- Tâches : à faire, en cours, en revue, bloquées, terminées, refusées. Une tâche terminée exige une preuve vérifiable (commit, test, fichier) ; une tâche bloquée ou refusée exige un motif.
+- Journal d’événements append-only avec auteur, date, type et preuve vérifiable facultative.
 - Comptage des activités et statuts, et taux de tâches terminées.
 - Provenance explicite : les indicateurs sont des traces déclarées, jamais une promesse de mesurer le travail réel.
 
@@ -49,9 +53,9 @@ Un carnet d’ingénierie local et fiable, qui appartient au projet plutôt qu�
 ### Vues et obligation
 
 - Vue d’ensemble visuelle : anneau d’avancement, rythme d’activité sur 14 jours, prochaines étapes.
-- Kanban par agent : colonnes par statut, glisser-déposer, motif obligatoire pour bloquée ou refusée.
+- Kanban par agent : six colonnes par statut (dont « En revue »), glisser-déposer, motif obligatoire pour bloquée ou refusée, preuve obligatoire pour terminée.
 - Trace relationnelle : graphe Agents → Journal → Tâches → Documents, survol, sélection, étapes chronologiques.
-- Harnais : détection des binaires, configurations écrites, hooks `SessionStart` et `Stop` (Claude Code), `cairn check` pour les autres.
+- Harnais : détection des binaires, configurations écrites, hooks `SessionStart` et `Stop` (Claude Code), plugin Capy avec hooks natifs `sessionStart` et `stop`, `cairn check` pour les autres.
 - Bilingue FR/EN : interface (bascule dans l’en-tête), CLI, hooks et MCP (`CAIRN_LANG`), landing page.
 - Landing page statique bilingue publiée sur GitHub Pages, avec section de téléchargement vers les GitHub Releases.
 - Paquets d’installation : archive Linux `.tar.gz`, `.deb`, archive Windows (`cairn.exe` + `install.ps1`), archives macOS, sommes SHA-256.
@@ -72,5 +76,8 @@ Un carnet d’ingénierie local et fiable, qui appartient au projet plutôt qu�
 - Une opération CLI hors ligne est visible sous `project_status` et dans l’export.
 - Un client MCP peut découvrir les outils, s’initialiser et écrire dans un projet fictif isolé.
 - L’API rejette les requêtes sans jeton et n’est accessible que par l’adresse de boucle configurée.
-- `cairn hook stop` sort avec le code 2 tant qu’aucune trace n’a été consignée depuis le début de la session, puis 0 après une entrée de journal, une tâche ou un document.
+- `cairn hook stop` sort avec le code 2 tant qu’aucune trace avec preuve n’a été consignée depuis le début de la session, puis 0 après une entrée de journal, une tâche ou un document portant une preuve.
+- `cairn task set --status done` sans preuve est rejeté ; `cairn task verify --evidence …` termine la tâche et conserve la preuve.
+- `cairn resume`, `cairn search`, `cairn git`, `cairn doctor`, `cairn doc restore`, `cairn backup` et `cairn restore` fonctionnent hors ligne.
+- `cairn install --harness capy` écrit le plugin local (`plugin.json`, `mcp.json`, `hooks.ts`), `.cairn/capy-mcp.json` et `AGENTS.md` ; relancé deux fois, il ne modifie plus rien.
 - `cairn install` fusionne les configurations sans perdre les entrées existantes et relancé deux fois ne modifie plus rien.

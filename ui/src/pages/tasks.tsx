@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Check, ChevronRight, CircleCheck, ListPlus, Plus, X } from "lucide-react";
+import { Check, ChevronRight, CircleCheck, ListPlus, Plus, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -8,16 +8,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useApp } from "@/store";
 import type { Task, TaskStatus } from "@/lib/bridge";
 import { AgentBadge, EventIcon, eventKindMeta, StatusIcon, TASK_STATUSES, taskStatusMeta } from "@/lib/meta";
 import { dateTime, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const GROUP_ORDER: TaskStatus[] = ["in_progress", "todo", "blocked", "done", "declined"];
+const GROUP_ORDER: TaskStatus[] = ["in_progress", "review", "todo", "blocked", "done", "declined"];
 
 export function TasksPage() {
-  const { workspace, createTask, updateTask, t, lang } = useApp();
+  const { workspace, createTask, updateTask, verifyTask, t, lang } = useApp();
   const tasks = workspace?.tasks ?? [];
   const events = workspace?.events ?? [];
   const counts = workspace?.summary.tasks;
@@ -29,8 +30,11 @@ export function TasksPage() {
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [draftStatus, setDraftStatus] = React.useState<TaskStatus>("todo");
   const [draftReason, setDraftReason] = React.useState("");
+  const [draftEvidence, setDraftEvidence] = React.useState("");
   const [saving, setSaving] = React.useState(false);
-  const [quickBusy, setQuickBusy] = React.useState<string | null>(null);
+  const [verifyTarget, setVerifyTarget] = React.useState<Task | null>(null);
+  const [verifyEvidence, setVerifyEvidence] = React.useState("");
+  const [verifying, setVerifying] = React.useState(false);
 
   const selected = tasks.find((task) => task.id === selectedId) ?? null;
 
@@ -38,8 +42,9 @@ export function TasksPage() {
     if (selected) {
       setDraftStatus(selected.status);
       setDraftReason(selected.reason);
+      setDraftEvidence(selected.evidence);
     }
-  }, [selectedId, selected?.status, selected?.reason]);
+  }, [selectedId, selected?.status, selected?.reason, selected?.evidence]);
 
   const submitNew = async () => {
     if (!newTitle.trim() || creating) return;
@@ -57,15 +62,26 @@ export function TasksPage() {
     }
   };
 
-  const quickDone = async (task: Task) => {
-    setQuickBusy(task.id);
+  const openVerify = (task: Task) => {
+    setVerifyTarget(task);
+    setVerifyEvidence(task.evidence);
+  };
+
+  const confirmVerify = async () => {
+    if (!verifyTarget || verifying) return;
+    if (!verifyEvidence.trim()) {
+      toast.error(t("tasks.evidenceRequired"), { description: t("tasks.evidenceRequiredDesc") });
+      return;
+    }
+    setVerifying(true);
     try {
-      await updateTask(task.id, "done", task.reason || t("tasks.markDoneReason"));
-      toast.success(t("tasks.finished"), { description: task.title });
+      await verifyTask(verifyTarget.id, verifyEvidence.trim(), verifyTarget.reason || t("tasks.markDoneReason"));
+      toast.success(t("tasks.verified"), { description: t("tasks.verifiedDesc", { title: verifyTarget.title }) });
+      setVerifyTarget(null);
     } catch (error) {
       toast.error(t("common.updateFailed"), { description: String(error) });
     } finally {
-      setQuickBusy(null);
+      setVerifying(false);
     }
   };
 
@@ -75,9 +91,13 @@ export function TasksPage() {
       toast.error(t("tasks.reasonRequired"), { description: t("tasks.reasonRequiredDesc") });
       return;
     }
+    if (draftStatus === "done" && !draftEvidence.trim()) {
+      toast.error(t("tasks.evidenceRequired"), { description: t("tasks.evidenceRequiredDesc") });
+      return;
+    }
     setSaving(true);
     try {
-      await updateTask(selected.id, draftStatus, draftReason.trim());
+      await updateTask(selected.id, draftStatus, draftReason.trim(), draftEvidence.trim());
       toast.success(t("tasks.updated"), { description: `${t(taskStatusMeta[draftStatus].labelKey)} · ${selected.title}` });
       setSelectedId(null);
     } catch (error) {
@@ -171,11 +191,17 @@ export function TasksPage() {
                             {t("common.reason")} : {task.reason}
                           </span>
                         )}
+                        {task.evidence && (
+                          <span className="inline-flex items-center gap-1 text-success">
+                            <ShieldCheck className="size-3" />
+                            {task.evidence}
+                          </span>
+                        )}
                       </span>
                     </button>
                     <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                       {task.status !== "done" && (
-                        <Button variant="ghost" size="xs" onClick={() => quickDone(task)} disabled={quickBusy === task.id} className="text-muted-fg hover:text-success">
+                        <Button variant="ghost" size="xs" onClick={() => openVerify(task)} className="text-muted-fg hover:text-success">
                           <Check />
                           {t("tasks.finish")}
                         </Button>
@@ -239,6 +265,21 @@ export function TasksPage() {
                   <p className="text-xs text-muted-fg-3">{t("tasks.reasonHint2")}</p>
                 </div>
 
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="task-evidence">
+                    {t("tasks.evidenceLabel")}
+                    {draftStatus === "done" && <span className="ml-1 text-destructive">*</span>}
+                  </Label>
+                  <Textarea
+                    id="task-evidence"
+                    value={draftEvidence}
+                    onChange={(event) => setDraftEvidence(event.target.value)}
+                    placeholder={t("tasks.evidencePlaceholder")}
+                    className="min-h-[64px]"
+                  />
+                  <p className="text-xs text-muted-fg-3">{t("tasks.evidenceHint")}</p>
+                </div>
+
                 <div className="grid grid-cols-2 gap-3 rounded-lg border border-border-1 bg-card p-3.5 text-xs shadow-plate">
                   <div>
                     <p className="text-muted-fg-3">{t("common.agent")}</p>
@@ -272,6 +313,12 @@ export function TasksPage() {
                           <div className="min-w-0 flex-1">
                             <p className="text-sm font-medium text-fg">{event.summary}</p>
                             {event.details && <p className="mt-0.5 text-xs text-muted-fg">{event.details}</p>}
+                            {event.evidence && (
+                              <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-success-soft px-1.5 py-0.5 text-2xs text-success">
+                                <ShieldCheck className="size-3" />
+                                {event.evidence}
+                              </p>
+                            )}
                             <p className="mt-1 text-2xs text-muted-fg-3">
                               {t(eventKindMeta[event.kind].labelKey)} · {event.agent} · {relativeTime(event.created_at, lang)}
                             </p>
@@ -300,7 +347,11 @@ export function TasksPage() {
                 <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)}>
                   {t("common.close")}
                 </Button>
-                <Button size="sm" onClick={saveTask} disabled={saving || (draftStatus === selected.status && draftReason === selected.reason)}>
+                <Button
+                  size="sm"
+                  onClick={saveTask}
+                  disabled={saving || (draftStatus === selected.status && draftReason === selected.reason && draftEvidence === selected.evidence)}
+                >
                   {saving ? t("common.saving") : t("common.save")}
                 </Button>
               </SheetFooter>
@@ -308,6 +359,45 @@ export function TasksPage() {
           )}
         </SheetContent>
       </Sheet>
+
+      <Dialog open={verifyTarget !== null} onOpenChange={(open) => !open && setVerifyTarget(null)}>
+        <DialogContent className="max-w-md">
+          {verifyTarget && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <ShieldCheck className="size-4 text-success" />
+                  {t("tasks.verifyTitle")}
+                </DialogTitle>
+                <DialogDescription>{t("tasks.verifyDesc", { title: verifyTarget.title })}</DialogDescription>
+              </DialogHeader>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="verify-evidence">
+                  {t("tasks.evidenceLabel")} <span className="text-destructive">*</span>
+                </Label>
+                <Textarea
+                  id="verify-evidence"
+                  autoFocus
+                  value={verifyEvidence}
+                  onChange={(event) => setVerifyEvidence(event.target.value)}
+                  placeholder={t("tasks.evidencePlaceholder")}
+                  className="min-h-[84px]"
+                />
+                <p className="text-xs text-muted-fg-3">{t("tasks.evidenceHint")}</p>
+              </div>
+              <DialogFooter>
+                <Button variant="ghost" size="sm" onClick={() => setVerifyTarget(null)}>
+                  {t("common.cancel")}
+                </Button>
+                <Button size="sm" onClick={() => void confirmVerify()} disabled={!verifyEvidence.trim() || verifying}>
+                  <Check />
+                  {t("tasks.finish")}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

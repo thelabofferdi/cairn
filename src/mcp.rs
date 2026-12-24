@@ -40,8 +40,8 @@ fn dispatch(client: &AgentClient, method: &str, params: Value) -> Result<Value> 
             "capabilities": {"tools":{"listChanged":false}},
             "serverInfo": {"name":"cairn", "version":crate::VERSION},
             "instructions": match lang() {
-                Lang::Fr => "Au début du travail, appeler project_start avec le dépôt courant. Maintenir PRD, design et architecture. Créer et mettre à jour les tâches avec leurs motifs; journaliser décisions, problèmes et résultats. Avant de terminer, vérifier avec `cairn check` qu'au moins une trace a été enregistrée. Ne pas prétendre à un statut non vérifié.",
-                Lang::En => "At the start of every session, call project_start with the current repository. Keep PRD, design and architecture up to date. Create and update tasks with their reasons; journal decisions, problems and results. Before finishing, check with `cairn check` that at least one trace has been recorded. Never claim an unverified status.",
+                Lang::Fr => "Au début du travail, appeler project_start avec le dépôt courant, puis context_pack pour reprendre le contexte (décisions, tâches en cours, documents clés). Maintenir PRD, design et architecture. Créer et mettre à jour les tâches avec leurs motifs; une tâche done exige une preuve vérifiable (commit, test, fichier) via evidence. Journaliser décisions, problèmes et résultats avec leur preuve. Avant de terminer, vérifier avec `cairn check` qu'au moins une trace avec preuve a été enregistrée. Ne pas prétendre à un statut non vérifié.",
+                Lang::En => "At the start of every session, call project_start with the current repository, then context_pack to reload context (decisions, tasks in progress, key documents). Keep PRD, design and architecture up to date. Create and update tasks with their reasons; a done task requires verifiable evidence (commit, test, file) through evidence. Journal decisions, problems and results with their evidence. Before finishing, check with `cairn check` that at least one trace with evidence has been recorded. Never claim an unverified status.",
             }
         })),
         "tools/list" => Ok(json!({"tools":tools()})),
@@ -84,13 +84,21 @@ fn tool_call(client: &AgentClient, name: &str, args: Value) -> Result<Value> {
         })?)?,
         "task_update" => serde_json::to_value(client.update_task(required_uuid(&args, "task_id")?, UpdateTask {
             status: required_string(&args, "status")?.parse()?, reason: optional_string(&args, "reason")?.unwrap_or_default(),
+            evidence: optional_string(&args, "evidence")?.unwrap_or_default(),
             agent: required_string(&args, "agent")?,
         })?)?,
         "journal_append" => serde_json::to_value(client.append_event(NewEvent {
             project_id: required_uuid(&args, "project_id")?, task_id: optional_uuid(&args, "task_id")?,
             kind: required_string(&args, "kind")?.parse()?, summary: required_string(&args, "summary")?,
-            details: optional_string(&args, "details")?.unwrap_or_default(), agent: required_string(&args, "agent")?,
+            details: optional_string(&args, "details")?.unwrap_or_default(),
+            evidence: optional_string(&args, "evidence")?.unwrap_or_default(),
+            agent: required_string(&args, "agent")?,
         })?)?,
+        "context_pack" => {
+            let project_id = required_uuid(&args, "project_id")?;
+            let resume = client.resume(project_id)?;
+            json!({ "markdown": resume.markdown })
+        }
         _ => bail!("Outil MCP inconnu : {name}"),
     };
     Ok(value)
@@ -110,15 +118,16 @@ fn tools() -> Vec<Value> {
     let project_id = json!({"type":"string", "format":"uuid"});
     let title = json!({"type":"string", "minLength":1, "maxLength":500});
     let project_summary = json!({"type":"object", "properties":{"project":{"type":"object"}, "tasks":{"type":"object"}, "event_count":{"type":"integer"}, "problem_count":{"type":"integer"}, "agents":{"type":"array", "items":{"type":"string"}}}, "required":["project","tasks"]});
-    let task_output = output_schema(&["id","title","status"], json!({"id":{"type":"string"}, "project_id":{"type":"string"}, "title":{"type":"string"}, "details":{"type":"string"}, "status":{"type":"string"}, "reason":{"type":"string"}, "agent":{"type":"string"}}));
+    let task_output = output_schema(&["id","title","status"], json!({"id":{"type":"string"}, "project_id":{"type":"string"}, "title":{"type":"string"}, "details":{"type":"string"}, "status":{"type":"string"}, "reason":{"type":"string"}, "evidence":{"type":"string"}, "agent":{"type":"string"}}));
     vec![
         json!({"name":"project_list", "description":"Lister les espaces de projets et leur productivité.", "inputSchema":schema(&[], json!({})), "outputSchema":output_schema(&["projects"], json!({"projects":{"type":"array", "items":project_summary}}))}),
         json!({"name":"project_start", "description":"Créer ou reprendre l’espace du dépôt courant. À appeler au début de chaque session.", "inputSchema":schema(&["repo_path","agent"], json!({"repo_path":{"type":"string","description":"Chemin absolu du dépôt de code"}, "name":{"type":"string"}, "agent":agent})), "outputSchema":output_schema(&["project","tasks"], json!({"project":{"type":"object"}, "tasks":{"type":"object"}, "event_count":{"type":"integer"}, "problem_count":{"type":"integer"}, "agents":{"type":"array", "items":{"type":"string"}}}))}),
         json!({"name":"project_status", "description":"Consulter documents, tâches, problèmes et activité.", "inputSchema":schema(&["project_id"], json!({"project_id":project_id})), "outputSchema":output_schema(&["summary","documents","tasks","events"], json!({"summary":{"type":"object"}, "documents":{"type":"array", "items":{"type":"object"}}, "tasks":{"type":"array", "items":{"type":"object"}}, "events":{"type":"array", "items":{"type":"object"}}}))}),
         json!({"name":"document_write", "description":"Mettre à jour PRD, design, architecture, ou créer une note. Les révisions sont conservées.", "inputSchema":schema(&["project_id","kind","title","markdown","agent"], json!({"project_id":project_id,"kind":{"type":"string","enum":["prd","design","architecture","note"]},"title":title,"markdown":{"type":"string"},"agent":agent,"document_id":{"type":"string","description":"Obligatoire pour modifier une note existante"},"append":{"type":"boolean"}})), "outputSchema":output_schema(&["id","kind","title","markdown","revision"], json!({"id":{"type":"string"}, "project_id":{"type":"string"}, "kind":{"type":"string"}, "title":{"type":"string"}, "markdown":{"type":"string"}, "agent":{"type":"string"}, "revision":{"type":"integer"}}))}),
         json!({"name":"task_create", "description":"Planifier une tâche vérifiable.", "inputSchema":schema(&["project_id","title","agent"], json!({"project_id":project_id,"title":title,"details":{"type":"string"},"agent":agent})), "outputSchema":task_output.clone()}),
-        json!({"name":"task_update", "description":"Mettre à jour le statut d’une tâche. Un motif est obligatoire si bloquée ou refusée.", "inputSchema":schema(&["task_id","status","agent"], json!({"task_id":{"type":"string","format":"uuid"},"status":{"type":"string","enum":["todo","in_progress","blocked","done","declined"]},"reason":{"type":"string"},"agent":agent})), "outputSchema":task_output}),
-        json!({"name":"journal_append", "description":"Journaliser un progrès, une note, une décision ou un problème avec preuves.", "inputSchema":schema(&["project_id","kind","summary","agent"], json!({"project_id":project_id,"kind":{"type":"string","enum":["progress","note","decision","problem"]},"summary":title,"details":{"type":"string"},"task_id":{"type":"string","format":"uuid"},"agent":agent})), "outputSchema":output_schema(&["id","kind","summary"], json!({"id":{"type":"string"}, "project_id":{"type":"string"}, "kind":{"type":"string"}, "summary":{"type":"string"}, "details":{"type":"string"}, "agent":{"type":"string"}}))}),
+        json!({"name":"task_update", "description":"Mettre à jour le statut d’une tâche. Un motif est obligatoire si bloquée ou refusée ; une preuve vérifiable (commit, test, fichier) est obligatoire si terminée.", "inputSchema":schema(&["task_id","status","agent"], json!({"task_id":{"type":"string","format":"uuid"},"status":{"type":"string","enum":["todo","in_progress","review","blocked","done","declined"]},"reason":{"type":"string"},"evidence":{"type":"string","description":"Preuve vérifiable : commit, test, fichier"},"agent":agent})), "outputSchema":task_output}),
+        json!({"name":"journal_append", "description":"Journaliser un progrès, une note, une décision ou un problème avec sa preuve vérifiable.", "inputSchema":schema(&["project_id","kind","summary","agent"], json!({"project_id":project_id,"kind":{"type":"string","enum":["progress","note","decision","problem"]},"summary":title,"details":{"type":"string"},"evidence":{"type":"string","description":"Preuve vérifiable : commit, test, fichier"},"task_id":{"type":"string","format":"uuid"},"agent":agent})), "outputSchema":output_schema(&["id","kind","summary"], json!({"id":{"type":"string"}, "project_id":{"type":"string"}, "kind":{"type":"string"}, "summary":{"type":"string"}, "details":{"type":"string"}, "evidence":{"type":"string"}, "agent":{"type":"string"}}))}),
+        json!({"name":"context_pack", "description":"Reprendre le contexte d’un projet en Markdown : décisions récentes, tâches en cours, documents clés et activité récente.", "inputSchema":schema(&["project_id"], json!({"project_id":project_id})), "outputSchema":output_schema(&["markdown"], json!({"markdown":{"type":"string"}}))}),
     ]
 }
 

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CircleAlert, GripVertical, MessageSquare, Plus } from "lucide-react";
+import { CircleAlert, GripVertical, MessageSquare, Plus, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,12 +12,13 @@ import { AgentBadge, StatusIcon, taskStatusMeta } from "@/lib/meta";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const COLUMN_ORDER: TaskStatus[] = ["todo", "in_progress", "blocked", "done", "declined"];
+const COLUMN_ORDER: TaskStatus[] = ["todo", "in_progress", "review", "blocked", "done", "declined"];
 
 interface PendingMove {
   task: Task;
   status: TaskStatus;
   reason: string;
+  evidence: string;
 }
 
 function FilterChip({ active, onClick, label, count, dot }: { active: boolean; onClick: () => void; label: string; count?: number; dot?: string }) {
@@ -62,12 +63,13 @@ export function KanbanPage() {
   const completion = total === 0 ? 0 : Math.round((done * 100) / total);
 
   const moveTask = React.useCallback(
-    async (task: Task, status: TaskStatus, reason?: string) => {
+    async (task: Task, status: TaskStatus, reason?: string, evidence?: string) => {
       setBusyId(task.id);
       try {
         const finalReason =
           reason ?? (status === "done" ? task.reason || t("kanban.doneReason") : status === "blocked" || status === "declined" ? "" : task.reason);
-        await updateTask(task.id, status, finalReason);
+        const finalEvidence = evidence ?? task.evidence;
+        await updateTask(task.id, status, finalReason, finalEvidence);
         toast.success(t("kanban.moved"), { description: `${task.title} · ${t(taskStatusMeta[status].labelKey)}` });
       } catch (error) {
         toast.error(t("common.updateFailed"), { description: String(error) });
@@ -82,12 +84,16 @@ export function KanbanPage() {
     (task: Task, status: TaskStatus) => {
       if (task.status === status) return;
       if (status === "blocked" || status === "declined") {
-        setPending({ task, status, reason: task.reason });
+        setPending({ task, status, reason: task.reason, evidence: task.evidence });
+        return;
+      }
+      if (status === "done") {
+        setPending({ task, status, reason: task.reason || t("kanban.doneReason"), evidence: task.evidence });
         return;
       }
       void moveTask(task, status);
     },
-    [moveTask],
+    [moveTask, t],
   );
 
   const submitQuick = async (status: TaskStatus) => {
@@ -99,7 +105,9 @@ export function KanbanPage() {
       setDraftTitle("");
       setComposer(null);
       if (status === "blocked" || status === "declined") {
-        setPending({ task, status, reason: "" });
+        setPending({ task, status, reason: "", evidence: "" });
+      } else if (status === "done") {
+        setPending({ task, status, reason: t("kanban.doneReason"), evidence: "" });
       } else if (status !== "todo") {
         await moveTask(task, status);
       } else {
@@ -114,13 +122,18 @@ export function KanbanPage() {
 
   const confirmPending = async () => {
     if (!pending) return;
-    if (!pending.reason.trim()) {
+    if (pending.status === "done") {
+      if (!pending.evidence.trim()) {
+        toast.error(t("kanban.evidenceRequired"), { description: t("kanban.evidenceRequiredDesc") });
+        return;
+      }
+    } else if (!pending.reason.trim()) {
       toast.error(t("kanban.reasonRequired"), { description: t("kanban.reasonRequiredDesc") });
       return;
     }
-    const { task, status, reason } = pending;
+    const { task, status, reason, evidence } = pending;
     setPending(null);
-    await moveTask(task, status, reason.trim());
+    await moveTask(task, status, reason.trim(), evidence.trim());
   };
 
   return (
@@ -177,7 +190,7 @@ export function KanbanPage() {
                   if (task) requestMove(task, status);
                 }}
                 className={cn(
-                  "flex h-full min-w-[204px] flex-1 flex-col rounded-xl border bg-panel/70 transition-colors",
+                  "flex h-full min-w-[168px] flex-1 flex-col rounded-xl border bg-panel/70 transition-colors",
                   isOver ? "border-primary/50 bg-primary-soft/50" : "border-border-1",
                 )}
               >
@@ -273,6 +286,12 @@ export function KanbanPage() {
                             <span className="min-w-0 break-words">{task.reason}</span>
                           </p>
                         )}
+                        {task.evidence && (
+                          <p className="mt-2 flex items-start gap-1.5 rounded-md bg-success-soft px-2 py-1.5 text-2xs leading-relaxed text-success">
+                            <ShieldCheck className="mt-px size-3 shrink-0" />
+                            <span className="min-w-0 break-words">{task.evidence}</span>
+                          </p>
+                        )}
                         <div className="mt-2.5 flex items-center justify-between gap-2 pl-5">
                           <AgentBadge agent={task.agent} />
                           <span className="flex items-center gap-2 text-2xs text-muted-fg-3">
@@ -302,29 +321,51 @@ export function KanbanPage() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <span className={cn("size-2 rounded-full", taskStatusMeta[pending.status].dot)} />
-                  {pending.status === "blocked" ? t("kanban.blockTitle") : t("kanban.declineTitle")}
+                  {pending.status === "done" ? t("kanban.evidenceTitle") : pending.status === "blocked" ? t("kanban.blockTitle") : t("kanban.declineTitle")}
                 </DialogTitle>
-                <DialogDescription>{t("kanban.reasonDialogDesc", { title: pending.task.title })}</DialogDescription>
+                <DialogDescription>
+                  {pending.status === "done" ? t("kanban.evidenceDialogDesc", { title: pending.task.title }) : t("kanban.reasonDialogDesc", { title: pending.task.title })}
+                </DialogDescription>
               </DialogHeader>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="kanban-reason">
-                  {t("kanban.reasonLabel")} <span className="text-destructive">*</span>
-                </Label>
-                <Textarea
-                  id="kanban-reason"
-                  autoFocus
-                  value={pending.reason}
-                  onChange={(event) => setPending({ ...pending, reason: event.target.value })}
-                  placeholder={pending.status === "blocked" ? t("kanban.reasonBlockedPlaceholder") : t("kanban.reasonDeclinedPlaceholder")}
-                  className="min-h-[88px]"
-                />
-              </div>
+              {pending.status === "done" ? (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="kanban-evidence">
+                    {t("kanban.evidenceLabel")} <span className="text-destructive">*</span>
+                  </Label>
+                  <Textarea
+                    id="kanban-evidence"
+                    autoFocus
+                    value={pending.evidence}
+                    onChange={(event) => setPending({ ...pending, evidence: event.target.value })}
+                    placeholder={t("kanban.evidencePlaceholder")}
+                    className="min-h-[88px]"
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="kanban-reason">
+                    {t("kanban.reasonLabel")} <span className="text-destructive">*</span>
+                  </Label>
+                  <Textarea
+                    id="kanban-reason"
+                    autoFocus
+                    value={pending.reason}
+                    onChange={(event) => setPending({ ...pending, reason: event.target.value })}
+                    placeholder={pending.status === "blocked" ? t("kanban.reasonBlockedPlaceholder") : t("kanban.reasonDeclinedPlaceholder")}
+                    className="min-h-[88px]"
+                  />
+                </div>
+              )}
               <DialogFooter>
                 <Button variant="ghost" size="sm" onClick={() => setPending(null)}>
                   {t("common.cancel")}
                 </Button>
-                <Button size="sm" onClick={() => void confirmPending()} disabled={!pending.reason.trim()}>
-                  {pending.status === "blocked" ? t("kanban.block") : t("kanban.decline")}
+                <Button
+                  size="sm"
+                  onClick={() => void confirmPending()}
+                  disabled={pending.status === "done" ? !pending.evidence.trim() : !pending.reason.trim()}
+                >
+                  {pending.status === "done" ? t("kanban.verify") : pending.status === "blocked" ? t("kanban.block") : t("kanban.decline")}
                 </Button>
               </DialogFooter>
             </>

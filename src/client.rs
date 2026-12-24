@@ -72,6 +72,41 @@ impl AgentClient {
         match self { Self::Local(store) => store.add_event(request), Self::Http { .. } => self.call("POST", "/events", Some(request)) }
     }
 
+    pub fn resume(&self, id: Uuid) -> Result<ResumeResponse> {
+        match self {
+            Self::Local(store) => Ok(ResumeResponse { markdown: store.resume_markdown(id)? }),
+            Self::Http { .. } => self.call("GET", &format!("/projects/{id}/resume"), None::<ValueStub>),
+        }
+    }
+
+    pub fn search(&self, query: &str, project_id: Option<Uuid>) -> Result<SearchResults> {
+        match self {
+            Self::Local(store) => store.search(query, project_id),
+            Self::Http { .. } => {
+                let mut route = format!("/search?q={}", encode_query(query));
+                if let Some(id) = project_id { route.push_str(&format!("&project_id={id}")); }
+                self.call("GET", &route, None::<ValueStub>)
+            }
+        }
+    }
+
+    pub fn git_info(&self, id: Uuid) -> Result<GitInfo> {
+        match self {
+            Self::Local(store) => {
+                let workspace = store.workspace(id)?;
+                Ok(crate::storage::git_info(std::path::Path::new(&workspace.summary.project.repo_path)))
+            }
+            Self::Http { .. } => self.call("GET", &format!("/projects/{id}/git"), None::<ValueStub>),
+        }
+    }
+
+    pub fn restore_revision(&self, document_id: Uuid, revision: u64, agent: &str) -> Result<Document> {
+        match self {
+            Self::Local(store) => store.restore_revision(document_id, revision, agent),
+            Self::Http { .. } => self.call("POST", &format!("/documents/{document_id}/restore"), Some(RestoreRequest { revision, agent: agent.to_string() })),
+        }
+    }
+
     fn call<T: DeserializeOwned, B: Serialize>(&self, method: &str, route: &str, body: Option<B>) -> Result<T> {
         let Self::Http { base_url, token } = self else { bail!("Transport local inattendu"); };
         let request = ureq::request(method, &format!("{base_url}/api/v1{route}"))
@@ -94,6 +129,18 @@ impl AgentClient {
 }
 
 #[derive(Serialize)] struct ValueStub;
+
+fn encode_query(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
 
 /// Never expose the token in command output or log messages.
 pub fn write_runtime_file(root: &Path, url: String, token: String) -> Result<()> {

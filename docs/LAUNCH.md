@@ -6,8 +6,8 @@ Ce document rassemble le nécessaire pour annoncer Cairn sur X et WhatsApp. Dép
 
 - [ ] Dépôt GitHub public, branche `main` poussée.
 - [ ] Pages activé : Settings → Pages → Source = **GitHub Actions** ; le workflow `pages` publie `landing/`.
-- [ ] Release publiée : créer et pousser le tag `v0.1.1` (`git tag v0.1.1 && git push origin v0.1.1`). Le workflow `rust` construit et attache les paquets.
-- [ ] Vérifier sur la landing que les 4 boutons « Télécharger » ouvrent bien la release et que les fichiers attendus sont présents : `cairn_0.1.1_amd64.deb`, `cairn-0.1.1-linux-x86_64.tar.gz`, `cairn-0.1.1-windows-x86_64.zip`, `cairn-0.1.1-macos-aarch64.tar.gz` (et `x86_64`).
+- [ ] Release publiée : créer et pousser le tag `v0.2.0` (`git tag v0.2.0 && git push origin v0.2.0`). Le workflow `rust` construit et attache les paquets.
+- [ ] Vérifier sur la landing que les 4 boutons « Télécharger » ouvrent bien la release et que les fichiers attendus sont présents : `cairn_0.2.0_amd64.deb`, `cairn-0.2.0-linux-x86_64.tar.gz`, `cairn-0.2.0-windows-x86_64.zip`, `cairn-0.2.0-macos-aarch64.tar.gz` (et `x86_64`).
 - [ ] Visuels prêts :
   - `landing/shots/overview.png` (Vue d'ensemble, clair) — 1440×900
   - `landing/shots/kanban.png` — 1440×900
@@ -90,7 +90,7 @@ Ce document rassemble le nécessaire pour annoncer Cairn sur X et WhatsApp. Dép
 
 - **Matin — le problème** : visuel vertical avec la capture Vue d'ensemble + texte « Tes agents de code oublient tout entre deux sessions. Cairn garde leurs décisions, tâches et journal sur ton disque. »
 - **Midi — la démo** : GIF de 10–15 s du hook `Stop` + texte « Si l'agent s'arrête sans rien consigner, Cairn le bloque. »
-- **Soir — le lien** : visuel vertical + « Cairn v0.1.1 est dispo : Linux, Windows, macOS. FR/EN, 100 % local. [lien] »
+- **Soir — le lien** : visuel vertical + « Cairn v0.2.0 est dispo : Linux, Windows, macOS. FR/EN, 100 % local. [lien] »
 
 ### Message pour un groupe dev / IA
 
@@ -109,7 +109,7 @@ Ce document rassemble le nécessaire pour annoncer Cairn sur X et WhatsApp. Dép
 
 ## 5. Séquence et suivi
 
-- **J-1** : dépôt public, Pages, tag `v0.1.1`, liens testés, visuels prêts.
+- **J-1** : dépôt public, Pages, tag `v0.2.0`, liens testés, visuels prêts.
 - **Jour J** : thread X épinglé + statut WhatsApp + 5 à 10 messages 1:1 ciblés.
 - **J+1** : partager les premiers retours, corriger ce qui coince, répondre à tous les commentaires.
 - **J+3** : second angle (« ce que les premiers testeurs m'ont dit »), puis relais LinkedIn / Reddit (r/ClaudeAI, r/LocalLLaMA) et « Show HN » quand la release est stable.

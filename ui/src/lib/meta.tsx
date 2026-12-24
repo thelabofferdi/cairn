@@ -5,6 +5,7 @@ import {
   CircleCheck,
   CircleDot,
   CircleX,
+  Eye,
   FileText,
   Gavel,
   OctagonAlert,
@@ -28,6 +29,7 @@ export const documentMeta: Record<DocumentKind, { labelKey: MessageKey; descript
 export const taskStatusMeta: Record<TaskStatus, { labelKey: MessageKey; icon: LucideIcon; tone: string; soft: string; dot: string }> = {
   todo: { labelKey: "status.todo", icon: Circle, tone: "text-muted-fg", soft: "bg-secondary", dot: "bg-muted-fg-3" },
   in_progress: { labelKey: "status.in_progress", icon: CircleDot, tone: "text-primary-ink", soft: "bg-primary-soft", dot: "bg-primary" },
+  review: { labelKey: "status.review", icon: Eye, tone: "text-info", soft: "bg-info-soft", dot: "bg-info" },
   blocked: { labelKey: "status.blocked", icon: OctagonAlert, tone: "text-attention", soft: "bg-attention-soft", dot: "bg-attention" },
   done: { labelKey: "status.done", icon: CircleCheck, tone: "text-success", soft: "bg-success-soft", dot: "bg-success" },
   declined: { labelKey: "status.declined", icon: CircleX, tone: "text-destructive", soft: "bg-destructive-soft", dot: "bg-destructive" },
@@ -41,7 +43,7 @@ export const eventKindMeta: Record<EventKind, { labelKey: MessageKey; icon: Luci
   problem: { labelKey: "event.problem", icon: TriangleAlert, tone: "text-attention", soft: "bg-attention-soft", dot: "bg-attention" },
 };
 
-export const TASK_STATUSES: TaskStatus[] = ["todo", "in_progress", "blocked", "done", "declined"];
+export const TASK_STATUSES: TaskStatus[] = ["todo", "in_progress", "review", "blocked", "done", "declined"];
 export const EVENT_KINDS: EventKind[] = ["progress", "note", "decision", "problem", "session"];
 export const DOCUMENT_KINDS: DocumentKind[] = ["prd", "design", "architecture", "note"];
 

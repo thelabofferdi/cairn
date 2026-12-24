@@ -27,8 +27,9 @@ fn autonomous_cli_flow_updates_notes_tasks_and_productivity() {
     let task = run(&temp, &["task", "new", "--project", id, "--title", "Valider le socle", "--details", "Tests automatisés", "--agent", "cli-test"]);
     let task_id = task["id"].as_str().unwrap();
     run(&temp, &["task", "set", task_id, "--status", "in_progress", "--agent", "cli-test"]);
-    let done = run(&temp, &["task", "set", task_id, "--status", "done", "--reason", "Tests verts", "--agent", "cli-test"]);
+    let done = run(&temp, &["task", "set", task_id, "--status", "done", "--reason", "Tests verts", "--evidence", "cargo test : 12 verts", "--agent", "cli-test"]);
     assert_eq!(done["status"], "done");
+    assert_eq!(done["evidence"], "cargo test : 12 verts");
     let event = run(&temp, &["log", "--project", id, "--kind", "problem", "--summary", "Problème fictif", "--details", "Scénario de validation", "--task", task_id, "--agent", "cli-test"]);
     assert_eq!(event["kind"], "problem");
     let workspace = run(&temp, &["show", id]);
@@ -77,7 +78,7 @@ fn mcp_initializes_discovers_tools_and_writes_project_memory() {
     ]);
     assert_eq!(responses.len(), 3);
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "cairn");
-    assert_eq!(responses[1]["result"]["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(responses[1]["result"]["tools"].as_array().unwrap().len(), 8);
     let started = tool_result(&responses[2]);
     assert_eq!(started["project"]["name"], "mcp-repo");
     let project_id = started["project"]["id"].as_str().unwrap();
@@ -272,10 +273,21 @@ fn hooks_enforce_activity_before_a_session_can_end() {
     let other = run_raw(&temp, &["hook", "stop", "--path", repo_arg, "--agent", "opencode"], None, &[]);
     assert!(other.status.success());
 
-    // Une entrée de journal débloque l'arrêt.
+    // Une trace sans preuve ne suffit pas : le hook Stop réclame une preuve.
     let project = run(&temp, &["start", "--path", repo_arg, "--agent", "claude"]);
     let id = project["project"]["id"].as_str().unwrap();
     run(&temp, &["log", "--project", id, "--kind", "decision", "--summary", "Choix consigné", "--agent", "claude"]);
+    let unproven = run_raw(&temp, &["hook", "stop", "--agent", "claude"], Some(&payload), &[]);
+    assert_eq!(unproven.status.code(), Some(2), "stderr: {}", String::from_utf8_lossy(&unproven.stderr));
+    assert!(String::from_utf8_lossy(&unproven.stderr).contains("preuve"));
+    let unproven_check = run_raw(&temp, &["check", "--path", repo_arg, "--agent", "claude"], None, &[]);
+    assert_eq!(unproven_check.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&unproven_check.stdout).unwrap();
+    assert_eq!(report["ok"], false);
+    assert_eq!(report["evidence"], 0);
+
+    // Une entrée de journal avec preuve débloque l'arrêt.
+    run(&temp, &["log", "--project", id, "--kind", "decision", "--summary", "Choix prouvé", "--evidence", "commit abc1234", "--agent", "claude"]);
     let allowed = run_raw(&temp, &["hook", "stop", "--agent", "claude"], Some(&payload), &[]);
     assert!(allowed.status.success(), "stderr: {}", String::from_utf8_lossy(&allowed.stderr));
 
@@ -285,6 +297,7 @@ fn hooks_enforce_activity_before_a_session_can_end() {
     let report: Value = serde_json::from_slice(&check.stdout).unwrap();
     assert_eq!(report["ok"], true);
     assert!(report["events"].as_u64().unwrap() >= 1);
+    assert!(report["evidence"].as_u64().unwrap() >= 1);
 
     // Sans activité, `check` sort en erreur.
     let empty = run_raw(&temp, &["check", "--path", repo_arg, "--agent", "codex"], None, &[]);
@@ -340,6 +353,24 @@ fn install_merges_harness_configs_and_preserves_existing_entries() {
     assert!(repo.join(".windsurf/rules/cairn.md").exists());
     assert!(repo.join("GEMINI.md").exists());
 
+    // Capy : plugin Agent Plugins 1.1.0 (manifeste, MCP stdio, hooks natifs) + import MCP.
+    let plugin: Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".cairn/capy-plugin/plugin.json")).unwrap()).unwrap();
+    assert_eq!(plugin["$schema"], "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json");
+    assert_eq!(plugin["name"], "cairn");
+    assert_eq!(plugin["extensions"]["ai.capy"]["hooks"], "./hooks.ts");
+    let capy_mcp: Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".cairn/capy-plugin/mcp.json")).unwrap()).unwrap();
+    assert_eq!(capy_mcp["$schema"], "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json");
+    assert_eq!(capy_mcp["mcpServers"]["cairn"]["type"], "stdio");
+    assert_eq!(capy_mcp["mcpServers"]["cairn"]["command"], "cairn");
+    assert_eq!(capy_mcp["mcpServers"]["cairn"]["args"][0], "mcp");
+    let hooks = std::fs::read_to_string(repo.join(".cairn/capy-plugin/hooks.ts")).unwrap();
+    assert!(hooks.contains("definePlugin"));
+    assert!(hooks.contains("sessionStart"));
+    assert!(hooks.contains("\"hook\", \"stop\""));
+    let import: Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".cairn/capy-mcp.json")).unwrap()).unwrap();
+    assert_eq!(import["mcpServers"]["cairn"]["args"][0], "mcp");
+    assert!(actions.as_array().unwrap().iter().any(|action| action["harness"] == "capy" && action["path"].as_str().unwrap().ends_with("plugin.json")));
+
     // Deuxième passage : rien ne change.
     let again = run_raw(&temp, &["install", "--harness", "all", "--path", repo_arg], None, &[("HOME", home_arg)]);
     assert!(again.status.success());
@@ -394,4 +425,187 @@ fn setup_messages_follow_the_selected_language() {
     );
     assert!(system.status.success());
     assert!(String::from_utf8_lossy(&system.stdout).contains("required project memory"));
+}
+
+#[test]
+fn evidence_is_required_for_done_and_task_verify_records_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("evidence-repo");
+    std::fs::create_dir(&repo).unwrap();
+    let project = run(&temp, &["start", "--path", repo.to_str().unwrap(), "--agent", "ev-test"]);
+    let id = project["project"]["id"].as_str().unwrap();
+    let task = run(&temp, &["task", "new", "--project", id, "--title", "Prouver le correctif", "--agent", "ev-test"]);
+    let task_id = task["id"].as_str().unwrap();
+    let refused = run_raw(&temp, &["task", "set", task_id, "--status", "done", "--reason", "Fini", "--agent", "ev-test"], None, &[]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("preuve"));
+    let review = run(&temp, &["task", "set", task_id, "--status", "review", "--agent", "ev-test"]);
+    assert_eq!(review["status"], "review");
+    let workspace = run(&temp, &["show", id]);
+    assert_eq!(workspace["summary"]["tasks"]["review"], 1);
+    let verified = run(&temp, &["task", "verify", task_id, "--evidence", "commit abc1234 · cargo test", "--agent", "ev-test"]);
+    assert_eq!(verified["status"], "done");
+    assert_eq!(verified["evidence"], "commit abc1234 · cargo test");
+    let workspace = run(&temp, &["show", id]);
+    assert_eq!(workspace["summary"]["tasks"]["done"], 1);
+    assert_eq!(workspace["summary"]["tasks"]["review"], 0);
+    let journal = std::fs::read_to_string(temp.path().join("data").join("projects").join(id).join("journal.md")).unwrap();
+    assert!(journal.contains("commit abc1234"));
+}
+
+#[test]
+fn search_resume_git_and_document_restore_work() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("git-repo");
+    std::fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git").arg("-C").arg(&repo).args(args).output().unwrap();
+        assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        output
+    };
+    git(&["init", "-q"]);
+    git(&["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-q", "-m", "Premier commit"]);
+    std::fs::write(repo.join("notes.txt"), "brouillon").unwrap();
+    let project = run(&temp, &["start", "--path", repo.to_str().unwrap(), "--agent", "git-test"]);
+    let id = project["project"]["id"].as_str().unwrap();
+    let git_info = run(&temp, &["git", id]);
+    assert_eq!(git_info["repo"], true);
+    assert_eq!(git_info["subject"], "Premier commit");
+    assert_eq!(git_info["dirty"], true);
+    assert!(git_info["changed_files"].as_array().unwrap().iter().any(|file| file.as_str().unwrap().contains("notes.txt")));
+    assert!(git_info["branch"].as_str().is_some());
+
+    let first = run(&temp, &["doc", "--project", id, "--kind", "prd", "--title", "PRD", "--text", "Version initiale du besoin", "--agent", "git-test"]);
+    assert_eq!(first["revision"], 2);
+    let second = run(&temp, &["doc", "--project", id, "--kind", "prd", "--title", "PRD", "--text", "Version réécrite du besoin", "--agent", "git-test"]);
+    assert_eq!(second["revision"], 3);
+    let restored = run(&temp, &["doc", "restore", second["id"].as_str().unwrap(), "--revision", "2", "--agent", "git-test"]);
+    assert_eq!(restored["revision"], 4);
+    assert!(restored["markdown"].as_str().unwrap().contains("Version initiale du besoin"));
+    let workspace = run(&temp, &["show", id]);
+    assert!(workspace["documents"].as_array().unwrap().iter().any(|doc| doc["kind"] == "prd" && doc["revision"] == 4));
+
+    let task = run(&temp, &["task", "new", "--project", id, "--title", "Chercher aiguille", "--details", "mot-clé unique zébulon", "--agent", "git-test"]);
+    run(&temp, &["log", "--project", id, "--kind", "decision", "--summary", "Décision zébulon", "--evidence", "commit abc1234", "--agent", "git-test"]);
+    let results = run(&temp, &["search", "zébulon", "--project", id]);
+    assert_eq!(results["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(results["tasks"][0]["id"], task["id"]);
+    assert!(results["events"].as_array().unwrap().iter().any(|event| event["summary"] == "Décision zébulon"));
+    assert!(results["documents"].as_array().unwrap().is_empty());
+
+    let resume = run_raw(&temp, &["resume", id], None, &[]);
+    assert!(resume.status.success(), "{}", String::from_utf8_lossy(&resume.stderr));
+    let text = String::from_utf8_lossy(&resume.stdout);
+    assert!(text.contains("Reprise de contexte"), "{text}");
+    assert!(text.contains("Décision zébulon"), "{text}");
+    assert!(text.contains("Chercher aiguille"), "{text}");
+    let by_path = run_raw(&temp, &["resume", "--path", repo.to_str().unwrap()], None, &[]);
+    assert!(by_path.status.success(), "{}", String::from_utf8_lossy(&by_path.stderr));
+    assert!(String::from_utf8_lossy(&by_path.stdout).contains("Reprise de contexte"));
+}
+
+#[test]
+fn backup_and_restore_roundtrip() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("backup-repo");
+    std::fs::create_dir(&repo).unwrap();
+    let project = run(&temp, &["start", "--path", repo.to_str().unwrap(), "--agent", "backup-test"]);
+    let id = project["project"]["id"].as_str().unwrap();
+    run(&temp, &["log", "--project", id, "--kind", "decision", "--summary", "Avant sauvegarde", "--evidence", "commit 111", "--agent", "backup-test"]);
+    let backup_path = temp.path().join("sauvegarde.sqlite3");
+    let backup = run(&temp, &["backup", "--output", backup_path.to_str().unwrap()]);
+    assert_eq!(backup["path"], backup_path.to_str().unwrap());
+    assert!(backup["bytes"].as_u64().unwrap() > 0);
+    assert!(backup_path.exists());
+
+    run(&temp, &["log", "--project", id, "--kind", "decision", "--summary", "Après sauvegarde", "--evidence", "commit 222", "--agent", "backup-test"]);
+    let workspace = run(&temp, &["show", id]);
+    assert!(workspace["events"].as_array().unwrap().iter().any(|event| event["summary"] == "Après sauvegarde"));
+
+    let restored = run(&temp, &["restore", backup_path.to_str().unwrap()]);
+    assert_eq!(restored["restored"], true);
+    assert_eq!(restored["projects"], 1);
+    let workspace = run(&temp, &["show", id]);
+    assert!(workspace["events"].as_array().unwrap().iter().any(|event| event["summary"] == "Avant sauvegarde"));
+    assert!(!workspace["events"].as_array().unwrap().iter().any(|event| event["summary"] == "Après sauvegarde"));
+}
+
+#[test]
+fn doctor_reports_a_healthy_local_setup() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("doctor-repo");
+    std::fs::create_dir(&repo).unwrap();
+    run(&temp, &["start", "--path", repo.to_str().unwrap(), "--agent", "doctor-test"]);
+    let report = run(&temp, &["doctor"]);
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(report["version"], env!("CARGO_PKG_VERSION"));
+    let checks = report["checks"].as_array().unwrap();
+    for name in ["data_dir", "database", "git", "api", "harnesses"] {
+        assert!(checks.iter().any(|check| check["name"] == name && check["ok"] == true), "check {name} manquant : {report}");
+    }
+}
+
+#[test]
+fn mcp_context_pack_and_evidence_roundtrip() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("mcp-context-repo");
+    std::fs::create_dir(&repo).unwrap();
+    let responses = mcp_session(&temp, &[
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}),
+        mcp_tool(2, "project_start", json!({"repo_path":repo.display().to_string(),"agent":"mcp-test"})),
+    ]);
+    let project_id = tool_result(&responses[1])["project"]["id"].as_str().unwrap().to_string();
+    let responses = mcp_session(&temp, &[
+        json!({"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}),
+        mcp_tool(11, "task_create", json!({"project_id":project_id,"title":"Tâche MCP à prouver","agent":"mcp-test"})),
+        mcp_tool(12, "journal_append", json!({"project_id":project_id,"kind":"decision","summary":"Décision MCP","evidence":"commit deadbee","agent":"mcp-test"})),
+        mcp_tool(13, "task_create", json!({"project_id":project_id,"title":"Sans preuve","agent":"mcp-test"})),
+    ]);
+    let task_id = tool_result(&responses[1])["id"].as_str().unwrap().to_string();
+    let unproven_id = tool_result(&responses[3])["id"].as_str().unwrap().to_string();
+    let responses = mcp_session(&temp, &[
+        json!({"jsonrpc":"2.0","id":20,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}),
+        mcp_tool(21, "task_update", json!({"task_id":task_id,"status":"review","agent":"mcp-test"})),
+        mcp_tool(22, "task_update", json!({"task_id":task_id,"status":"done","reason":"Vérifié","evidence":"cargo test : 12 verts","agent":"mcp-test"})),
+        mcp_tool(23, "context_pack", json!({"project_id":project_id})),
+        mcp_tool(24, "task_update", json!({"task_id":unproven_id,"status":"done","agent":"mcp-test"})),
+    ]);
+    let review = tool_result(&responses[1]);
+    assert_eq!(review["status"], "review");
+    let done = tool_result(&responses[2]);
+    assert_eq!(done["status"], "done");
+    assert_eq!(done["evidence"], "cargo test : 12 verts");
+    let pack = tool_result(&responses[3]);
+    assert!(pack["markdown"].as_str().unwrap().contains("Décision MCP"));
+    assert!(pack["markdown"].as_str().unwrap().contains("Tâche MCP à prouver"));
+    assert!(responses[3]["result"]["structuredContent"].is_object());
+    assert_eq!(responses[4]["result"]["isError"], true, "done sans preuve doit être refusé : {}", responses[4]);
+}
+
+#[test]
+fn capy_install_is_idempotent_and_print_writes_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("capy-repo");
+    std::fs::create_dir(&repo).unwrap();
+    let repo_arg = repo.to_str().unwrap();
+    let preview = run_raw(&temp, &["install", "--harness", "capy", "--path", repo_arg, "--print"], None, &[]);
+    assert!(preview.status.success(), "{}", String::from_utf8_lossy(&preview.stderr));
+    assert!(!repo.join(".cairn").exists());
+    assert!(!repo.join("AGENTS.md").exists());
+    let actions: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert!(actions.as_array().unwrap().iter().all(|action| action["harness"] == "capy"));
+    assert!(actions.as_array().unwrap().iter().any(|action| action["path"].as_str().unwrap().ends_with("hooks.ts") && action["content"].as_str().unwrap().contains("sessionStart")));
+
+    let first = run_raw(&temp, &["install", "--harness", "capy", "--path", repo_arg], None, &[]);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let actions: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert!(actions.as_array().unwrap().iter().all(|action| action["status"] == "created"), "{actions}");
+    let hooks = std::fs::read_to_string(repo.join(".cairn/capy-plugin/hooks.ts")).unwrap();
+    assert!(hooks.contains("\"hook\", \"session-start\""));
+    assert!(hooks.contains("\"hook\", \"stop\""));
+    assert!(hooks.contains("\"--agent\", \"capy\""));
+    let second = run_raw(&temp, &["install", "--harness", "capy", "--path", repo_arg], None, &[]);
+    assert!(second.status.success());
+    let actions: Value = serde_json::from_slice(&second.stdout).unwrap();
+    assert!(actions.as_array().unwrap().iter().all(|action| action["status"] == "unchanged"), "{actions}");
 }

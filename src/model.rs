@@ -122,17 +122,19 @@ pub enum TaskStatus {
     #[default]
     Todo,
     InProgress,
+    Review,
     Blocked,
     Done,
     Declined,
 }
 
 impl TaskStatus {
-    pub const ALL: [Self; 5] = [Self::Todo, Self::InProgress, Self::Blocked, Self::Done, Self::Declined];
+    pub const ALL: [Self; 6] = [Self::Todo, Self::InProgress, Self::Review, Self::Blocked, Self::Done, Self::Declined];
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Todo => "todo",
             Self::InProgress => "in_progress",
+            Self::Review => "review",
             Self::Blocked => "blocked",
             Self::Done => "done",
             Self::Declined => "declined",
@@ -142,6 +144,7 @@ impl TaskStatus {
         match self {
             Self::Todo => "À faire",
             Self::InProgress => "En cours",
+            Self::Review => "En revue",
             Self::Blocked => "Bloquée",
             Self::Done => "Terminée",
             Self::Declined => "Refusée",
@@ -155,6 +158,7 @@ impl FromStr for TaskStatus {
         match value {
             "todo" => Ok(Self::Todo),
             "in_progress" => Ok(Self::InProgress),
+            "review" | "in_review" => Ok(Self::Review),
             "blocked" => Ok(Self::Blocked),
             "done" => Ok(Self::Done),
             "declined" | "refused" => Ok(Self::Declined),
@@ -177,6 +181,9 @@ pub struct Task {
     pub details: String,
     pub status: TaskStatus,
     pub reason: String,
+    /// Preuve vérifiable du travail (commit, test, fichier) fournie par l'agent.
+    #[serde(default)]
+    pub evidence: String,
     pub agent: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -198,6 +205,8 @@ pub struct UpdateTask {
     pub status: TaskStatus,
     #[serde(default)]
     pub reason: String,
+    #[serde(default)]
+    pub evidence: String,
     pub agent: String,
 }
 
@@ -260,6 +269,9 @@ pub struct WorkEvent {
     pub kind: EventKind,
     pub summary: String,
     pub details: String,
+    /// Preuve vérifiable (commit, test, fichier) rattachée à l'entrée.
+    #[serde(default)]
+    pub evidence: String,
     pub agent: String,
     pub created_at: DateTime<Utc>,
 }
@@ -272,6 +284,8 @@ pub struct NewEvent {
     pub summary: String,
     #[serde(default)]
     pub details: String,
+    #[serde(default)]
+    pub evidence: String,
     pub agent: String,
 }
 
@@ -279,6 +293,7 @@ pub struct NewEvent {
 pub struct TaskCounts {
     pub todo: u64,
     pub in_progress: u64,
+    pub review: u64,
     pub blocked: u64,
     pub done: u64,
     pub declined: u64,
@@ -287,7 +302,7 @@ pub struct TaskCounts {
 }
 
 impl TaskCounts {
-    pub fn total(&self) -> u64 { self.todo + self.in_progress + self.blocked + self.done + self.declined }
+    pub fn total(&self) -> u64 { self.todo + self.in_progress + self.review + self.blocked + self.done + self.declined }
     pub fn completion_percent(&self) -> u64 {
         let total = self.total();
         if total == 0 { 0 } else { self.done * 100 / total }
@@ -320,11 +335,71 @@ pub struct ActivityReport {
     pub events: u64,
     pub tasks: u64,
     pub documents: u64,
+    /// Traces accompagnées d'une preuve vérifiable.
+    pub evidence: u64,
 }
 
 impl ActivityReport {
     pub fn total(&self) -> u64 { self.events + self.tasks + self.documents }
     pub fn is_empty(&self) -> bool { self.total() == 0 }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SearchResults {
+    pub documents: Vec<Document>,
+    pub tasks: Vec<Task>,
+    pub events: Vec<WorkEvent>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GitInfo {
+    pub repo: bool,
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    pub subject: Option<String>,
+    pub dirty: bool,
+    pub changed_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DoctorCheck {
+    pub name: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DoctorReport {
+    pub ok: bool,
+    pub version: String,
+    pub data_dir: String,
+    pub checks: Vec<DoctorCheck>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResumeResponse {
+    pub markdown: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestoreRequest {
+    pub revision: u64,
+    #[serde(default = "default_agent")]
+    pub agent: String,
+}
+
+fn default_agent() -> String { "moi".into() }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupReport {
+    pub path: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestoreReport {
+    pub restored: bool,
+    pub projects: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

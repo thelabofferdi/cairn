@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { demoCall } from "./demo";
 
 export type DocumentKind = "prd" | "design" | "architecture" | "note";
-export type TaskStatus = "todo" | "in_progress" | "blocked" | "done" | "declined";
+export type TaskStatus = "todo" | "in_progress" | "review" | "blocked" | "done" | "declined";
 export type EventKind = "session" | "progress" | "note" | "decision" | "problem";
 
 export interface Project {
@@ -16,6 +16,7 @@ export interface Project {
 export interface TaskCounts {
   todo: number;
   in_progress: number;
+  review: number;
   blocked: number;
   done: number;
   declined: number;
@@ -58,6 +59,7 @@ export interface Task {
   details: string;
   status: TaskStatus;
   reason: string;
+  evidence: string;
   agent: string;
   created_at: string;
   updated_at: string;
@@ -71,6 +73,7 @@ export interface WorkEvent {
   kind: EventKind;
   summary: string;
   details: string;
+  evidence: string;
   agent: string;
   created_at: string;
 }
@@ -80,6 +83,34 @@ export interface Workspace {
   documents: Document[];
   tasks: Task[];
   events: WorkEvent[];
+}
+
+export interface SearchResults {
+  documents: Document[];
+  tasks: Task[];
+  events: WorkEvent[];
+}
+
+export interface GitInfo {
+  repo: boolean;
+  branch: string | null;
+  commit: string | null;
+  subject: string | null;
+  dirty: boolean;
+  changed_files: string[];
+}
+
+export interface DoctorCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface DoctorReport {
+  ok: boolean;
+  version: string;
+  data_dir: string;
+  checks: DoctorCheck[];
 }
 
 export interface HarnessStatus {
@@ -131,10 +162,24 @@ export const api = {
       append: input.append ?? false,
     }),
   revisions: (documentId: string) => call<Revision[]>("revisions", { documentId }),
+  restoreRevision: (documentId: string, revision: number) => call<Document>("restore_revision", { documentId, revision }),
   createTask: (projectId: string, title: string, details: string) => call<Task>("create_task", { projectId, title, details }),
-  updateTask: (id: string, status: TaskStatus, reason: string) => call<Task>("update_task", { id, status, reason }),
-  addEvent: (input: { projectId: string; taskId?: string | null; kind: EventKind; summary: string; details: string }) =>
-    call<WorkEvent>("add_event", { projectId: input.projectId, taskId: input.taskId ?? null, kind: input.kind, summary: input.summary, details: input.details }),
+  updateTask: (id: string, status: TaskStatus, reason: string, evidence?: string) =>
+    call<Task>("update_task", { id, status, reason, evidence: evidence ?? null }),
+  verifyTask: (id: string, evidence: string, reason?: string) => call<Task>("verify_task", { id, evidence, reason: reason ?? null }),
+  addEvent: (input: { projectId: string; taskId?: string | null; kind: EventKind; summary: string; details: string; evidence?: string }) =>
+    call<WorkEvent>("add_event", {
+      projectId: input.projectId,
+      taskId: input.taskId ?? null,
+      kind: input.kind,
+      summary: input.summary,
+      details: input.details,
+      evidence: input.evidence ?? null,
+    }),
+  resume: (projectId: string) => call<string>("resume", { projectId }),
+  search: (query: string, projectId?: string | null) => call<SearchResults>("search", { query, projectId: projectId ?? null }),
+  gitInfo: (projectId: string) => call<GitInfo>("git_info", { projectId }),
+  doctor: () => call<DoctorReport>("doctor"),
   appInfo: (projectId?: string | null) => call<AppInfo>("app_info", { projectId: projectId ?? null }),
   installHarness: (harness: string, projectId?: string | null) => call<InstallAction[]>("install_harness", { harness, projectId: projectId ?? null }),
   pickFolder: (initial?: string | null) => call<string | null>("pick_folder", { initial: initial ?? null }),

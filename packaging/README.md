@@ -23,15 +23,15 @@ Les fichiers sont publiés sur les GitHub Releases du dépôt, avec leurs sommes
 ## Installer
 
 ```bash
-tar -xzf cairn-0.1.1-linux-x86_64.tar.gz
-cd cairn-0.1.1-linux-x86_64
+tar -xzf cairn-0.2.0-linux-x86_64.tar.gz
+cd cairn-0.2.0-linux-x86_64
 ./install.sh
 ```
 
 Ou avec le paquet Debian :
 
 ```bash
-sudo apt install ./cairn_0.1.1_amd64.deb
+sudo apt install ./cairn_0.2.0_amd64.deb
 ```
 
 Ou manuellement :
@@ -58,8 +58,14 @@ cairn app
 cd mon-projet
 cairn install --harness all
 
-# Vérifier qu'une activité a été consignée
+# Reprendre le contexte du projet en Markdown
+cairn resume --path "$PWD"
+
+# Vérifier qu'une activité avec preuve a été consignée
 cairn check --path "$PWD" --agent claude
+
+# Diagnostic local (base, permissions, git, API, harnais)
+cairn doctor
 ```
 
 `cairn install --harness all --print` affiche les fichiers qui seraient écrits sans toucher au disque. Les configurations existantes sont fusionnées, jamais écrasées.
@@ -74,6 +80,7 @@ cairn check --path "$PWD" --agent claude
 | Cursor | `.cursor/mcp.json` + `AGENTS.md` | Consignes + `cairn check` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` + `.windsurf/rules/cairn.md` | Consignes + `cairn check` |
 | Gemini CLI | `~/.gemini/settings.json` + `GEMINI.md` | Consignes + `cairn check` |
+| Capy | `.cairn/capy-plugin/` (`plugin.json`, `mcp.json`, `hooks.ts`) + `AGENTS.md` + `.cairn/capy-mcp.json` | Hooks natifs `sessionStart` et `stop` (code 2 sans preuve) |
 
 ## Langue
 
@@ -82,4 +89,4 @@ cairn check --path "$PWD" --agent claude
 
 ## Données
 
-Tout est stocké dans `~/.local/share/cairn` (ou `CAIRN_DATA_DIR`) : base SQLite `cairn.sqlite3`, miroirs Markdown par projet, point de découverte `agent.json` (0600). Les variables `FOLIOWRITE_DATA_DIR`, `FOLIOWRITE_URL` et `FOLIOWRITE_TOKEN` restent acceptées en secours.
+Tout est stocké dans `~/.local/share/cairn` (ou `CAIRN_DATA_DIR`) : base SQLite `cairn.sqlite3`, miroirs Markdown par projet, sauvegardes `backups/`, point de découverte `agent.json` (0600). `cairn backup` et `cairn restore` créent et restaurent une copie cohérente de la base. Les variables `FOLIOWRITE_DATA_DIR`, `FOLIOWRITE_URL` et `FOLIOWRITE_TOKEN` restent acceptées en secours.
