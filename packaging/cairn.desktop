@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cairn
+GenericName=Agent workspace
+Comment=La mémoire locale de vos agents de codage
+Exec=cairn app
+Icon=cairn
+Terminal=false
+Categories=Development;Utility;
+Keywords=agent;coding;notes;kanban;journal;mcp;
+StartupWMClass=cairn
