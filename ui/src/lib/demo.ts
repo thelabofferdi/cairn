@@ -178,9 +178,21 @@ export async function demoCall<T>(cmd: string, args?: Record<string, unknown>): 
       events = [event, ...events];
       return event as T;
     }
+    case "pick_folder":
+      return null as T;
+    case "install_harness": {
+      const harness = String(args?.harness ?? "all");
+      const targets = harness === "all" ? ["claude", "opencode", "codex", "cursor", "windsurf", "gemini"] : [harness];
+      return targets.map((id) => ({
+        harness: id,
+        path: `/home/fernandez-kouagou/Labs/011/cairn/${id === "claude" ? ".mcp.json" : id === "opencode" ? "opencode.json" : id === "cursor" ? ".cursor/mcp.json" : id === "codex" ? ".codex/config.toml" : id === "windsurf" ? ".codeium/windsurf/mcp_config.json" : ".gemini/settings.json"}`,
+        status: "created",
+        content: null,
+      })) as T;
+    }
     case "app_info":
       return {
-        version: "0.1.0",
+        version: "0.1.1",
         data_dir: "/home/fernandez-kouagou/.local/share/cairn",
         api_url: "http://127.0.0.1:41235",
         api_connected: true,

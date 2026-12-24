@@ -12,8 +12,8 @@ Cairn associe un espace de documentation à chaque dépôt de code. Vous et vos 
 - **Journal append-only** : début de session, progression, notes, décisions et problèmes, reliés éventuellement à une tâche. Chaque création ou révision de document est journalisée automatiquement.
 - **Suivi de productivité factuel** : nombre de tâches terminées, taux d’achèvement, activité et problèmes. Ce sont des indicateurs déclarés par les agents, pas une mesure automatique de leur efficacité.
 - **Exports Markdown** : la source de vérité est SQLite ; un miroir lisible est régénéré dans `projects/<uuid>/` après chaque opération.
-- **Interface de bureau Tauri + React, bilingue FR/EN** : sept écrans — Vue d’ensemble (anneau d’avancement, rythme d’activité sur 14 jours, prochaines étapes, guide de démarrage), Documents (éditeur Markdown, aperçu partagé, historique des révisions), Tâches (panneau de détail, motifs obligatoires), **Kanban** (colonnes par statut, filtre par agent, glisser-déposer, motif obligatoire pour bloquée ou refusée), **Trace** (graphe relationnel Agents → Journal → Tâches → Documents, survol, sélection, étapes chronologiques), Journal (filtres par type et par agent) et **Harnais** (détection des binaires, commandes d’installation, hooks d’obligation). Un onboarding en trois étapes (bienvenue, dépôt, harnais) accueille les nouveaux espaces. Palette de commandes (⌘K), thème clair/sombre et bascule de langue dans l’en-tête. Le langage visuel reprend les tokens de Capy (palette oklch, Inter + Geist Mono, bordures filaires, ombres en couches).
-- **Harnais tenus de rendre des comptes** : `cairn install --harness all` fusionne les configs MCP (Claude Code, OpenCode, Codex CLI, Cursor, Windsurf, Gemini CLI) et installe les hooks. Le hook `Stop` de Claude Code bloque l’arrêt (code 2) tant qu’aucune tâche, aucun document et aucune entrée de journal n’ont été consignés depuis le début de la session ; `cairn check` offre le même contrôle en CLI.
+- **Interface de bureau Tauri + React, bilingue FR/EN** : sept écrans — Vue d’ensemble (anneau d’avancement, rythme d’activité sur 14 jours, prochaines étapes, guide de démarrage), Documents (éditeur Markdown, aperçu partagé, historique des révisions), Tâches (panneau de détail, motifs obligatoires), **Kanban** (colonnes par statut, filtre par agent, glisser-déposer, motif obligatoire pour bloquée ou refusée), **Trace** (graphe relationnel Agents → Journal → Tâches → Documents, survol, sélection, étapes chronologiques), Journal (filtres par type et par agent) et **Harnais** (détection des binaires, commandes d’installation, hooks d’obligation). Un onboarding en trois étapes (bienvenue, dépôt avec sélecteur de dossier natif, harnais avec bouton « Connecter les harnais ») accueille les nouveaux espaces. Palette de commandes (⌘K), thème clair/sombre et bascule de langue dans l’en-tête. Le langage visuel reprend les tokens de Capy (palette oklch, Inter + Geist Mono, bordures filaires, ombres en couches).
+- **Harnais tenus de rendre des comptes** : `cairn install --harness all` — ou le bouton « Connecter » de l’écran Harnais, qui exécute la même installation dans le dépôt actif et rafraîchit les statuts — fusionne les configs MCP (Claude Code, OpenCode, Codex CLI, Cursor, Windsurf, Gemini CLI) et installe les hooks. Le hook `Stop` de Claude Code bloque l’arrêt (code 2) tant qu’aucune tâche, aucun document et aucune entrée de journal n’ont été consignés depuis le début de la session ; `cairn check` offre le même contrôle en CLI.
 - **Landing page bilingue et exécutables** : page de présentation statique dans `landing/` (FR/EN, thème clair/sombre, captures réelles, section de téléchargement) publiée sur GitHub Pages, et paquets générés par la CI — archive Linux `.tar.gz`, paquet `.deb`, archive Windows avec `cairn.exe` + `install.ps1`, archives macOS — publiés sur GitHub Releases à chaque tag `v*`.
 
 ## Lancer l’application
@@ -61,7 +61,7 @@ cairn install --harness all          # ou claude, opencode, codex, cursor, winds
 cairn install --harness all --print  # prévisualiser sans rien écrire
 ```
 
-`cairn install` fusionne les fichiers existants sans les écraser : `.mcp.json` et `.claude/settings.json` (hooks `SessionStart` et `Stop`) pour Claude Code, `opencode.json` + `.cairn/instructions.md` pour OpenCode, `~/.codex/config.toml` + `AGENTS.md` pour Codex CLI, `.cursor/mcp.json` + `AGENTS.md` pour Cursor, `~/.codeium/windsurf/mcp_config.json` + `.windsurf/rules/cairn.md` pour Windsurf, `~/.gemini/settings.json` + `GEMINI.md` pour Gemini CLI.
+Depuis l’interface (écran Harnais ou étape 3 de l’onboarding), le bouton « Connecter » exécute cette installation pour le dépôt actif sans passer par la CLI. `cairn install` fusionne les fichiers existants sans les écraser : `.mcp.json` et `.claude/settings.json` (hooks `SessionStart` et `Stop`) pour Claude Code, `opencode.json` + `.cairn/instructions.md` pour OpenCode, `~/.codex/config.toml` + `AGENTS.md` pour Codex CLI, `.cursor/mcp.json` + `AGENTS.md` pour Cursor, `~/.codeium/windsurf/mcp_config.json` + `.windsurf/rules/cairn.md` pour Windsurf, `~/.gemini/settings.json` + `GEMINI.md` pour Gemini CLI.
 
 ### Obligation de rendre des comptes
 
@@ -84,7 +84,7 @@ Puis configurez votre agent pour lancer `<emplacement-absolu-du-binaire> mcp` (o
 | Outil | Rôle |
 | --- | --- |
 | `project_start` | Créer ou reprendre l’espace du dépôt courant |
-| `project_list` | Lister les espaces et leurs indicateurs |
+| `project_list` | Lister les espaces et leurs indicateurs (objet `{ "projects": [...] }` dans `structuredContent`) |
 | `project_status` | Relire documents, tâches et journal |
 | `document_write` | Rédiger un document, une révision ou une note |
 | `task_create` | Ajouter une tâche avec son contexte |
@@ -151,7 +151,7 @@ L’autonomie signifie que l’agent **appelle les outils** pendant son travail.
 ```bash
 # Construire localement (Linux) : archive + .deb + sommes
 pnpm -C ui build && cargo build --release && bash scripts/package.sh
-sudo apt install ./dist/cairn_0.1.0_amd64.deb
+sudo apt install ./dist/cairn_0.1.1_amd64.deb
 ```
 
 ## Développer

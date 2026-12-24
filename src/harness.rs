@@ -464,11 +464,15 @@ fn install_opencode(project_dir: &Path, binary: &str, print_only: bool, actions:
     let mut config = read_json(&config_path)?;
     let mcp = ensure_object(&mut config, "mcp");
     // OpenCode 2 range les serveurs sous mcp.servers ; les versions antérieures sous mcp.<nom>.
-    let legacy = mcp.get("cairn").map(Value::is_object).unwrap_or(false) && !mcp.contains_key("servers");
+    let has_servers = mcp.get("servers").map(Value::is_object).unwrap_or(false);
+    let has_direct_servers = mcp.iter().any(|(key, value)| {
+        key != "servers" && value.is_object() && (value.get("type").is_some() || value.get("command").is_some())
+    });
+    let legacy = !has_servers && (has_direct_servers || mcp.get("cairn").map(Value::is_object).unwrap_or(false));
     let target = if legacy {
         mcp
     } else {
-        if !mcp.get("servers").map(Value::is_object).unwrap_or(false) {
+        if !has_servers {
             mcp.insert("servers".into(), json!({}));
         }
         mcp.get_mut("servers").and_then(Value::as_object_mut).expect("objet JSON")
@@ -476,6 +480,7 @@ fn install_opencode(project_dir: &Path, binary: &str, print_only: bool, actions:
     target.insert("cairn".into(), json!({ "type": "local", "command": [binary, "mcp"] }));
     let instructions_string = instructions_path.display().to_string();
     let root = config.as_object_mut().expect("objet JSON");
+    root.entry("$schema").or_insert_with(|| json!("https://opencode.ai/config.json"));
     let list = root.entry("instructions").or_insert_with(|| json!([]));
     if let Some(items) = list.as_array_mut() {
         if !items.iter().any(|item| item.as_str() == Some(instructions_string.as_str())) {

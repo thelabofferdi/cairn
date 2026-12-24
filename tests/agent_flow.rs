@@ -101,6 +101,57 @@ fn mcp_initializes_discovers_tools_and_writes_project_memory() {
     assert!(workspace["events"].as_array().unwrap().iter().any(|entry| entry["summary"] == "Choix validé via MCP"));
 }
 
+#[test]
+fn mcp_structured_content_is_always_an_object() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("strict-repo");
+    std::fs::create_dir(&repo).unwrap();
+    let responses = mcp_session(&temp, &[
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
+        mcp_tool(3, "project_start", json!({"repo_path":repo.display().to_string(),"agent":"strict-test"})),
+        mcp_tool(4, "project_list", json!({})),
+    ]);
+    let tools = responses[1]["result"]["tools"].as_array().unwrap();
+    for tool in tools {
+        assert_eq!(tool["outputSchema"]["type"], "object", "outputSchema manquant pour {}", tool["name"]);
+    }
+    let project_list = tools.iter().find(|tool| tool["name"] == "project_list").unwrap();
+    assert_eq!(project_list["outputSchema"]["properties"]["projects"]["type"], "array");
+    let started = tool_result(&responses[2]);
+    let project_id = started["project"]["id"].as_str().unwrap().to_string();
+
+    // structuredContent doit être un objet JSON, même pour les listes.
+    let list_result = &responses[3]["result"];
+    assert_eq!(list_result["isError"], false);
+    assert!(list_result["structuredContent"].is_object(), "structuredContent doit être un objet : {}", list_result["structuredContent"]);
+    assert!(list_result["structuredContent"]["projects"].is_array());
+    assert_eq!(list_result["structuredContent"]["projects"][0]["project"]["id"], project_id.as_str());
+    let text: Value = serde_json::from_str(list_result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(text, list_result["structuredContent"]);
+
+    let responses = mcp_session(&temp, &[
+        json!({"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}),
+        mcp_tool(11, "project_status", json!({"project_id": project_id})),
+        mcp_tool(12, "document_write", json!({"project_id":project_id,"kind":"note","title":"Note stricte","markdown":"# Note","agent":"strict-test"})),
+        mcp_tool(13, "task_create", json!({"project_id":project_id,"title":"Tâche stricte","agent":"strict-test"})),
+    ]);
+    for response in &responses[1..] {
+        assert_eq!(response["result"]["isError"], false, "{response}");
+        assert!(response["result"]["structuredContent"].is_object(), "structuredContent non objet : {response}");
+    }
+    let task_id = tool_result(&responses[3])["id"].as_str().unwrap().to_string();
+    let responses = mcp_session(&temp, &[
+        json!({"jsonrpc":"2.0","id":20,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}),
+        mcp_tool(21, "task_update", json!({"task_id": task_id, "status":"in_progress", "agent":"strict-test"})),
+        mcp_tool(22, "journal_append", json!({"project_id":project_id,"kind":"progress","summary":"Avancement strict","agent":"strict-test"})),
+    ]);
+    for response in &responses[1..] {
+        assert_eq!(response["result"]["isError"], false, "{response}");
+        assert!(response["result"]["structuredContent"].is_object(), "structuredContent non objet : {response}");
+    }
+}
+
 struct ServerGuard(std::process::Child);
 impl Drop for ServerGuard {
     fn drop(&mut self) {

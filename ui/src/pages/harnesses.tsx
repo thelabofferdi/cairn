@@ -1,5 +1,6 @@
 import * as React from "react";
-import { Check, Copy, Database, Globe, ShieldCheck, Sparkles, Terminal, Workflow, Zap } from "lucide-react";
+import { Check, Copy, Database, Globe, Loader2, Plug, ShieldCheck, Sparkles, Terminal, Workflow, Zap } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -142,10 +143,24 @@ function fallbackHarnesses(): HarnessStatus[] {
 }
 
 export function HarnessesPage() {
-  const { appInfo, workspace, t, lang } = useApp();
+  const { appInfo, workspace, t, lang, installHarness } = useApp();
   const binary = appInfo?.binary_path ?? "/chemin/absolu/vers/cairn";
   const harnesses = appInfo?.harnesses?.length ? appInfo.harnesses : fallbackHarnesses();
   const detected = harnesses.filter((harness) => harness.installed).length;
+  const [installing, setInstalling] = React.useState<string | null>(null);
+
+  const connect = async (harness: string, name: string) => {
+    if (installing) return;
+    setInstalling(harness);
+    try {
+      await installHarness(harness);
+      toast.success(t("harnesses.connected"), { description: t("harnesses.connectedDesc", { name }) });
+    } catch (error) {
+      toast.error(t("harnesses.connectFailed"), { description: String(error) });
+    } finally {
+      setInstalling(null);
+    }
+  };
 
   const claudeHooks = `{
   "hooks": {
@@ -273,7 +288,7 @@ cairn check --path "$PWD" --agent opencode`;
               <ShieldCheck className="size-3.5" />
               {t("harnesses.privacy")}
             </div>
-            <p className="mt-2 text-sm font-medium text-fg">{t("harnesses.localVersion", { version: appInfo?.version ?? "0.1.0" })}</p>
+            <p className="mt-2 text-sm font-medium text-fg">{t("harnesses.localVersion", { version: appInfo?.version ?? "0.1.1" })}</p>
             <p className="mt-1 text-2xs text-muted-fg-3">{t("harnesses.detected", { detected, total: harnesses.length })}</p>
           </Card>
         </div>
@@ -356,7 +371,14 @@ cairn check --path "$PWD" --agent opencode`;
             </CardTitle>
             <CardDescription>{t("harnesses.installDesc")}</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" onClick={() => void connect("all", "Cairn")} disabled={installing !== null}>
+                {installing === "all" ? <Loader2 className="animate-spin" /> : <Plug />}
+                {installing === "all" ? t("harnesses.connecting") : t("harnesses.connectAll")}
+              </Button>
+              <span className="text-2xs text-muted-fg-3">{t("harnesses.connectHint")}</span>
+            </div>
             <CodeBlock code={installCommands} label="bash" />
           </CardContent>
         </Card>
@@ -375,6 +397,7 @@ cairn check --path "$PWD" --agent opencode`;
                       {installed ? t("harnesses.installed") : t("harnesses.notDetected")}
                     </Badge>
                     <Badge variant={meta.enforcement === "hook" ? "primary" : "outline"}>{meta.enforcement === "hook" ? t("harnesses.hookBlocking") : t("harnesses.mcpInstructions")}</Badge>
+                    <Badge variant={status?.config_exists ? "success" : "outline"}>{status?.config_exists ? t("harnesses.configured") : t("harnesses.notConfigured")}</Badge>
                   </div>
                   <CardDescription>{t(meta.taglineKey)}</CardDescription>
                 </CardHeader>
@@ -408,12 +431,18 @@ cairn check --path "$PWD" --agent opencode`;
                       <dd className="min-w-0 truncate text-muted-fg-2">{meta.configLabel}</dd>
                     </div>
                   </dl>
-                  <details className="group mt-auto">
-                    <summary className="cursor-pointer select-none text-xs font-medium text-muted-fg-2 transition-colors hover:text-fg">{t("harnesses.viewConfig")}</summary>
-                    <div className="mt-2">
-                      <CodeBlock code={meta.config(binary)} label={meta.configLabel} />
-                    </div>
-                  </details>
+                  <div className="mt-auto flex flex-col gap-2">
+                    <Button size="sm" variant={status?.config_exists ? "outline" : "default"} className="w-full" onClick={() => void connect(meta.id, meta.name)} disabled={installing !== null}>
+                      {installing === meta.id ? <Loader2 className="animate-spin" /> : <Plug />}
+                      {installing === meta.id ? t("harnesses.connecting") : status?.config_exists ? t("harnesses.reconnect") : t("harnesses.connect")}
+                    </Button>
+                    <details className="group">
+                      <summary className="cursor-pointer select-none text-xs font-medium text-muted-fg-2 transition-colors hover:text-fg">{t("harnesses.viewConfig")}</summary>
+                      <div className="mt-2">
+                        <CodeBlock code={meta.config(binary)} label={meta.configLabel} />
+                      </div>
+                    </details>
+                  </div>
                 </CardContent>
               </Card>
             );

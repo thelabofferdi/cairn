@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowLeft, ArrowRight, Cable, Check, Copy, Database, FilePlus2, FolderGit2, GitBranch, Loader2, Moon, ShieldCheck, Sun, Terminal, Zap } from "lucide-react";
+import { ArrowLeft, ArrowRight, Cable, Check, Copy, Database, FilePlus2, FolderGit2, FolderOpen, GitBranch, Loader2, Moon, ShieldCheck, Sun, Terminal, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { CommandPalette } from "@/components/command-palette";
@@ -24,11 +24,12 @@ import { TasksPage } from "@/pages/tasks";
 import { TracePage } from "@/pages/trace";
 
 function Onboarding() {
-  const { setPage, appInfo, t, lang, toggleLang, theme, toggleTheme, selectProject, refresh } = useApp();
+  const { setPage, appInfo, t, lang, toggleLang, theme, toggleTheme, selectProject, refresh, refreshAppInfo, installHarness } = useApp();
   const [step, setStep] = React.useState(0);
   const [path, setPath] = React.useState("");
   const [name, setName] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [installing, setInstalling] = React.useState(false);
   const [created, setCreated] = React.useState<ProjectSummary | null>(null);
   const [copied, setCopied] = React.useState(false);
 
@@ -60,8 +61,27 @@ function Onboarding() {
     if (created) {
       selectProject(created.project.id);
       await refresh();
+      await refreshAppInfo(created.project.id);
     }
     setPage("overview");
+  };
+
+  const browse = async () => {
+    const picked = await api.pickFolder(path);
+    if (picked) setPath(picked);
+  };
+
+  const connect = async () => {
+    if (installing || !created) return;
+    setInstalling(true);
+    try {
+      await installHarness("all", created.project.id);
+      toast.success(t("onboarding.connected"), { description: t("onboarding.connectedDesc") });
+    } catch (error) {
+      toast.error(t("onboarding.connectFailed"), { description: String(error) });
+    } finally {
+      setInstalling(false);
+    }
   };
 
   const features = [
@@ -183,15 +203,21 @@ function Onboarding() {
                 <div className="mt-6 flex flex-col gap-3">
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="onboarding-path">{t("onboarding.pathLabel")}</Label>
-                    <Input
-                      id="onboarding-path"
-                      autoFocus
-                      value={path}
-                      onChange={(event) => setPath(event.target.value)}
-                      onKeyDown={(event) => event.key === "Enter" && void create()}
-                      placeholder={t("onboarding.pathPlaceholder")}
-                      className="font-mono text-xs"
-                    />
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="onboarding-path"
+                        autoFocus
+                        value={path}
+                        onChange={(event) => setPath(event.target.value)}
+                        onKeyDown={(event) => event.key === "Enter" && void create()}
+                        placeholder={t("onboarding.pathPlaceholder")}
+                        className="font-mono text-xs"
+                      />
+                      <Button type="button" variant="outline" onClick={() => void browse()} disabled={busy} className="shrink-0">
+                        <FolderOpen />
+                        {t("common.browse")}
+                      </Button>
+                    </div>
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="onboarding-name">{t("onboarding.nameLabel")}</Label>
@@ -254,6 +280,14 @@ function Onboarding() {
                   ))}
                 </div>
                 <p className="mt-2 text-2xs text-muted-fg-3">{detected > 0 ? t("onboarding.harnessDetected", { count: detected }) : t("onboarding.harnessNone")}</p>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <Button onClick={() => void connect()} disabled={installing || !created}>
+                    {installing ? <Loader2 className="animate-spin" /> : <Cable />}
+                    {installing ? t("onboarding.connecting") : t("onboarding.connect")}
+                  </Button>
+                  <span className="text-2xs text-muted-fg-3">{t("harnesses.connectHint")}</span>
+                </div>
 
                 <div className="mt-4">
                   <p className="mb-2 text-xs font-medium text-muted-fg-2">{t("onboarding.installTitle")}</p>

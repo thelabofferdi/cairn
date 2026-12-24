@@ -95,8 +95,55 @@ async fn add_event(
         .map_err(message)
 }
 
+fn project_dir(state: &AppState, project_id: Option<Uuid>) -> Result<std::path::PathBuf, String> {
+    if let Some(id) = project_id {
+        let projects = state.store.list_projects().map_err(message)?;
+        if let Some(summary) = projects.into_iter().find(|summary| summary.project.id == id) {
+            return Ok(std::path::PathBuf::from(summary.project.repo_path));
+        }
+        return Err("Projet introuvable".into());
+    }
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    if cwd.parent().is_none() {
+        if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+            if home.is_dir() {
+                return Ok(home);
+            }
+        }
+    }
+    Ok(cwd)
+}
+
+fn current_binary() -> String {
+    std::env::current_exe().map(|path| path.display().to_string()).unwrap_or_else(|_| "cairn".into())
+}
+
 #[tauri::command]
-async fn app_info(state: State<'_, AppState>) -> Result<AppInfo, String> {
+fn pick_folder(initial: Option<String>) -> Option<String> {
+    let title = match crate::harness::lang() {
+        crate::harness::Lang::Fr => "Choisir un dossier de travail",
+        crate::harness::Lang::En => "Choose a working folder",
+    };
+    let mut dialog = rfd::FileDialog::new().set_title(title);
+    if let Some(path) = initial.filter(|value| !value.trim().is_empty()) {
+        let path = std::path::PathBuf::from(path);
+        let start = if path.is_dir() { path } else { path.parent().map(|parent| parent.to_path_buf()).unwrap_or_default() };
+        if start.is_dir() {
+            dialog = dialog.set_directory(start);
+        }
+    }
+    dialog.pick_folder().map(|path| path.display().to_string())
+}
+
+#[tauri::command]
+async fn install_harness(state: State<'_, AppState>, harness: String, project_id: Option<Uuid>) -> Result<Vec<crate::harness::InstallAction>, String> {
+    let dir = project_dir(&state, project_id)?;
+    let binary = current_binary();
+    crate::harness::install(&harness, &dir, &binary, false).map_err(message)
+}
+
+#[tauri::command]
+async fn app_info(state: State<'_, AppState>, project_id: Option<Uuid>) -> Result<AppInfo, String> {
     let root = state.store.root();
     let mut api_url = None;
     let mut api_connected = false;
@@ -106,9 +153,9 @@ async fn app_info(state: State<'_, AppState>) -> Result<AppInfo, String> {
             api_connected = matches!(crate::AgentClient::discover(state.store.clone(), false), Ok(crate::AgentClient::Http { .. }));
         }
     }
-    let binary_path = std::env::current_exe().map(|path| path.display().to_string()).unwrap_or_else(|_| "cairn".into());
+    let binary_path = current_binary();
     let mcp_command = format!("{binary_path} mcp");
-    let cwd = std::env::current_dir().map(|path| path.display().to_string()).unwrap_or_default();
+    let cwd = project_dir(&state, project_id).map(|path| path.display().to_string()).unwrap_or_else(|_| std::env::current_dir().map(|path| path.display().to_string()).unwrap_or_default());
     let harnesses = crate::harness::detect(std::path::Path::new(&cwd));
     Ok(AppInfo {
         version: crate::VERSION.to_string(),
@@ -135,7 +182,9 @@ pub fn run(store: Store, port: u16) -> Result<()> {
             create_task,
             update_task,
             add_event,
-            app_info
+            app_info,
+            install_harness,
+            pick_folder
         ])
         .run(tauri::generate_context!())
         .map_err(|error| anyhow!(error.to_string()))

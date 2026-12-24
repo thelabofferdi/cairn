@@ -1,11 +1,12 @@
 import * as React from "react";
-import { FolderGit2, Loader2 } from "lucide-react";
+import { FolderGit2, FolderOpen, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApp } from "@/store";
+import { api } from "@/lib/bridge";
 
 export function NewProjectDialog() {
   const { newProjectOpen, setNewProjectOpen, createProject, appInfo, t } = useApp();
@@ -51,15 +52,30 @@ export function NewProjectDialog() {
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="repo-path">{t("newProject.pathLabel")}</Label>
-            <Input
-              id="repo-path"
-              autoFocus
-              value={path}
-              onChange={(event) => setPath(event.target.value)}
-              onKeyDown={(event) => event.key === "Enter" && submit()}
-              placeholder={t("newProject.pathPlaceholder")}
-              className="font-mono text-xs"
-            />
+            <div className="flex items-center gap-2">
+              <Input
+                id="repo-path"
+                autoFocus
+                value={path}
+                onChange={(event) => setPath(event.target.value)}
+                onKeyDown={(event) => event.key === "Enter" && submit()}
+                placeholder={t("newProject.pathPlaceholder")}
+                className="font-mono text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                className="shrink-0"
+                disabled={busy}
+                onClick={async () => {
+                  const picked = await api.pickFolder(path);
+                  if (picked) setPath(picked);
+                }}
+              >
+                <FolderOpen />
+                {t("common.browse")}
+              </Button>
+            </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="repo-name">{t("newProject.nameLabel")}</Label>

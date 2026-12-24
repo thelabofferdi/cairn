@@ -23,15 +23,15 @@ Les fichiers sont publiés sur les GitHub Releases du dépôt, avec leurs sommes
 ## Installer
 
 ```bash
-tar -xzf cairn-0.1.0-linux-x86_64.tar.gz
-cd cairn-0.1.0-linux-x86_64
+tar -xzf cairn-0.1.1-linux-x86_64.tar.gz
+cd cairn-0.1.1-linux-x86_64
 ./install.sh
 ```
 
 Ou avec le paquet Debian :
 
 ```bash
-sudo apt install ./cairn_0.1.0_amd64.deb
+sudo apt install ./cairn_0.1.1_amd64.deb
 ```
 
 Ou manuellement :

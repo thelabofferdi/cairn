@@ -103,6 +103,13 @@ export interface AppInfo {
   harnesses: HarnessStatus[];
 }
 
+export interface InstallAction {
+  harness: string;
+  path: string;
+  status: "created" | "updated" | "unchanged" | string;
+  content: string | null;
+}
+
 const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -128,7 +135,9 @@ export const api = {
   updateTask: (id: string, status: TaskStatus, reason: string) => call<Task>("update_task", { id, status, reason }),
   addEvent: (input: { projectId: string; taskId?: string | null; kind: EventKind; summary: string; details: string }) =>
     call<WorkEvent>("add_event", { projectId: input.projectId, taskId: input.taskId ?? null, kind: input.kind, summary: input.summary, details: input.details }),
-  appInfo: () => call<AppInfo>("app_info"),
+  appInfo: (projectId?: string | null) => call<AppInfo>("app_info", { projectId: projectId ?? null }),
+  installHarness: (harness: string, projectId?: string | null) => call<InstallAction[]>("install_harness", { harness, projectId: projectId ?? null }),
+  pickFolder: (initial?: string | null) => call<string | null>("pick_folder", { initial: initial ?? null }),
 };
 
 export const isDemo = !isTauri;

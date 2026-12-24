@@ -1,6 +1,6 @@
 import * as React from "react";
 import { toast } from "sonner";
-import { api, type AppInfo, type Document, type DocumentKind, type EventKind, type ProjectSummary, type Task, type TaskStatus, type WorkEvent, type Workspace } from "@/lib/bridge";
+import { api, type AppInfo, type Document, type DocumentKind, type EventKind, type InstallAction, type ProjectSummary, type Task, type TaskStatus, type WorkEvent, type Workspace } from "@/lib/bridge";
 import { detectLang, translate, type Lang, type Translate } from "@/lib/i18n";
 
 export type Page = "overview" | "documents" | "tasks" | "kanban" | "trace" | "journal" | "harnesses";
@@ -32,6 +32,8 @@ interface AppContextValue {
   toggleSidebar: () => void;
   selectProject: (id: string) => void;
   refresh: () => Promise<void>;
+  refreshAppInfo: (projectId?: string | null) => Promise<void>;
+  installHarness: (harness: string, projectId?: string | null) => Promise<InstallAction[]>;
   createProject: (repoPath: string, name?: string) => Promise<ProjectSummary>;
   saveDocument: (input: { projectId: string; kind: DocumentKind; title: string; markdown: string; documentId?: string | null }) => Promise<Document>;
   createNote: () => Promise<Document | null>;
@@ -138,14 +140,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshAppInfo = React.useCallback(async (projectId?: string | null) => {
+    try {
+      const info = await api.appInfo(projectId ?? activeRef.current);
+      setAppInfo(info);
+    } catch {
+      /* informations sur l’application indisponibles */
+    }
+  }, []);
+
+  const installHarness = React.useCallback(
+    async (harness: string, projectId?: string | null) => {
+      const target = projectId ?? activeRef.current;
+      const actions = await api.installHarness(harness, target);
+      await refreshAppInfo(target);
+      return actions;
+    },
+    [refreshAppInfo],
+  );
+
   React.useEffect(() => {
     void refresh();
-    void api.appInfo().then(setAppInfo).catch(() => undefined);
     const timer = window.setInterval(() => {
       void refresh();
     }, 1500);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+    const onFocus = () => {
+      void refresh();
+      void refreshAppInfo();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [refresh, refreshAppInfo]);
+
+  React.useEffect(() => {
+    void refreshAppInfo(activeProjectId);
+  }, [activeProjectId, refreshAppInfo]);
 
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -258,6 +292,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }),
       selectProject,
       refresh,
+      refreshAppInfo,
+      installHarness,
       createProject,
       saveDocument,
       createNote,
@@ -265,7 +301,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateTask,
       addEvent,
     }),
-    [projects, activeProjectId, workspace, page, loading, appInfo, theme, lang, t, setLang, toggleLang, sidebarCollapsed, paletteOpen, newProjectOpen, requestedDocumentId, setPage, selectProject, refresh, createProject, saveDocument, createNote, createTask, updateTask, addEvent],
+    [projects, activeProjectId, workspace, page, loading, appInfo, theme, lang, t, setLang, toggleLang, sidebarCollapsed, paletteOpen, newProjectOpen, requestedDocumentId, setPage, selectProject, refresh, refreshAppInfo, installHarness, createProject, saveDocument, createNote, createTask, updateTask, addEvent],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
