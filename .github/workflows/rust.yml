@@ -46,6 +46,8 @@ jobs:
             script: pwsh scripts/package-windows.ps1
           - os: macos-latest
             script: bash scripts/package.sh
+          - os: macos-15-intel
+            script: bash scripts/package.sh
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
